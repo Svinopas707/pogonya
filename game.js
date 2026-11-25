@@ -1220,7 +1220,21 @@ function startRun(opts) {
   cam.x = player.x; cam.y = player.y;
   mode = 'play'; paused = false;
   show('hud'); Platform.gameplay(true); Snd.music(1);
-  if (run.hintT) hint('Жми слева или справа, чтобы рулить. Сталкивай патрульных друг с другом, сшибай столбы и заборы.');
+  run.tut = run.hintT ? 0 : -1; run.tutOn = false;
+}
+// обучение в первом заезде: подсказки по очереди, каждая про одно действие
+const TUT = [
+  { at: 0, dur: 6, t: 'Жми слева или справа от середины, чтобы рулить. Газ жмётся сам.' },
+  { at: 8, dur: 6, t: 'Резко уходи в сторону: патрульный на хвосте влетит в забор или в другого.' },
+  { at: 17, dur: 6, t: 'Сломанный патрульный приносит монеты. Шипы и река тоже работают на тебя.' },
+  { at: 26, dur: 6, t: 'Проскочи впритирку к патрулю 3 раза, получишь нитро.' },
+  { at: 35, dur: 7, t: 'Спрячься за домами: 5 секунд без глаз патруля, и одна звезда слетит.' },
+];
+function tutStep() {
+  if (!run || run.tut == null || run.tut < 0) return;
+  const s = TUT[run.tut];
+  if (!run.tutOn && run.t >= s.at) { hint(s.t); run.tutOn = true; }
+  else if (run.tutOn && run.t >= s.at + s.dur) { hint(null); run.tutOn = false; run.tut = run.tut + 1 < TUT.length ? run.tut + 1 : -1; }
 }
 
 // ---------- физика ----------
@@ -1759,7 +1773,7 @@ function update(dt) {
   run.t += dt; run.sc += dt;
   const st = Math.min(5, 1 + Math.floor(run.sc / run.starStep));
   if (st > run.stars) { run.stars = st; Snd.star(); Snd.music(st >= 5 ? 3 : st >= 3 ? 2 : 1); popup(W2 / 2, H2 * 0.3, 'Розыск повышен', '#e8b83a', 1.8, true); if (st === 5) ach('star5'); }
-  if (run.hintT > 0) { run.hintT -= dt; if (run.hintT <= 0) hint(null); }
+  tutStep();
   const fx = run.fx; for (const k in fx) fx[k] = Math.max(0, fx[k] - dt);
   // игрок
   const steer = (keys.l || touch.l ? -1 : 0) + (keys.r || touch.r ? 1 : 0);
@@ -2259,7 +2273,7 @@ function goalHTML() {
 }
 function gameOver() {
   if (run.over) return;
-  run.over = true; mode = 'over'; player.dead = true;
+  run.over = true; mode = 'over'; player.dead = true; run.tut = -1; hint(null);
   Platform.gameplay(false); Snd.music(0);
   boom(player.x, player.y);
   for (let i = 0; i < 14; i++) parts.push({ x: player.x, y: player.y, z: 5, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, vz: 10 + Math.random() * 20, life: 1.5, max: 1.5, col: '#6b6762', size: 2, grow: 4 });
@@ -2328,6 +2342,8 @@ function menuUI() {
   $('mCar').textContent = carById(save.car).name;
   $('mBest').innerHTML = (save.best ? `Рекорд ${fmt(save.best)} · ` : '') + `Монеты ${save.coins} · <i class="tal"></i> ${save.tal}`;
   $('bBoard').classList.toggle('hide', !Platform.hasBoard);
+  $('bShare').classList.toggle('hide', !Platform.hasShare);
+  $('bHelp').classList.toggle('hide', !Platform.support);
   $('bBoost').classList.toggle('hide', !Platform.hasAds);
   $('bSound').textContent = save.sound ? 'Зв' : '--';
   $('mRank').innerHTML = rankHTML() + goalHTML();
@@ -2561,6 +2577,8 @@ $('bShop').onclick = () => { Snd.init(); shopNote = ''; shopBack = 'menu'; openS
 $('oReviveT').onclick = () => revive(true);
 $('oTalAd').onclick = async () => { if (run.talAd || !(await rewardAd())) return; run.talAd = true; save.tal += RUN_TAL_AD; writeSave(true); Snd.star(); $('oTalAd').classList.add('hide'); $('oReviveT').classList.toggle('hide', run.revived || save.tal < REVIVE_TAL); };
 $('bBoard').onclick = () => Platform.openBoard();
+$('bShare').onclick = () => Platform.share();
+$('bHelp').onclick = () => { const u = Platform.support; if (u) window.open(u.includes('@') && !u.startsWith('http') ? 'mailto:' + u : u, '_blank'); };
 $('bSound').onclick = () => { save.sound = !save.sound; Snd.init(); Snd.on = save.sound; writeSave(); menuUI(); };
 $('oRevive').onclick = revive; $('oDouble').onclick = double; $('oAgain').onclick = () => again();
 $('oGarage').onclick = () => openGarage(); $('oMenu').onclick = toMenu;

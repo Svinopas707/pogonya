@@ -10,6 +10,10 @@ const GP_CONFIG = {
 
 // Запасной путь, если ключей GamePush нет (сборка .\build.ps1 -Pikabu): SDK Пикабу Игр напрямую
 // (games.pikabu.ru/sdk/docs). Там есть сохранения, реклама и покупки, таблицы лидеров и достижений нет.
+// ВКонтакте и Одноклассники (сборка .\build.ps1 -VK): VK Bridge (dev.vk.com/ru/bridge), узнаём по vk_app_id в адресе.
+// Сохранение в VKWebAppStorage, реклама interstitial и reward, рекламы при запуске нет (требование модерации VK).
+// Покупки за голоса требуют своего сервера для callback-запросов VK, его нет, поэтому на VK покупки выключены.
+const VK_SUPPORT = ''; // ссылка на поддержку для меню (сообщество VK или почта), вписывает сборка -VK
 const Platform = (() => {
   const GP_URLS = ['https://gs.eponesh.com/sdk/game-score.js', 'https://s3.gamepush.com/files/gs/sdk/game-score.js', 'https://gamepush.com/sdk/game-score.js'];
   const PKB_URL = 'https://games.pikabu.ru/sdk/sdk.js', PKB_KEY = 'kopeyka-save';
@@ -34,6 +38,50 @@ const Platform = (() => {
   // реклама Пикабу: проверка перед каждым показом, как просит документация
   async function pkbAd(kind) { const ad = sdk.ads[kind]; if (!ad || !ad.isSupported || !(await ad.canShow())) return null; return await ad.show(); }
 
+  // ---- VK Bridge ----
+  const vkParams = new URLSearchParams(location.search);
+  const vkOn = vkParams.has('vk_app_id');
+  const VK_KEYS = ['ks0', 'ks1', 'ks2', 'ks3', 'ksn'], VK_CHUNK = 3800;
+  let vk = null, vkSave = null, vkPending = null, vkWriting = false;
+  async function connectVK() {
+    await timeout(loadScript('assets/vk-bridge.min.js'), 6000); if (!window.vkBridge) throw new Error('no vkBridge');
+    const b = window.vkBridge;
+    await timeout(b.send('VKWebAppInit'), 6000);
+    try {
+      const r = await timeout(b.send('VKWebAppStorageGet', { keys: VK_KEYS }), 6000);
+      const m = {}; for (const k of r.keys || []) m[k.key] = k.value;
+      const n = parseInt(m.ksn, 10) || 0; let j = ''; for (let i = 0; i < n; i++) j += m['ks' + i] || '';
+      vkSave = j || null;
+    } catch (e) { }
+    b.subscribe(e => {
+      const t = e.detail && e.detail.type;
+      if (t === 'VKWebAppViewHide') { pauseCb && pauseCb(true); vkFlush(); }
+      else if (t === 'VKWebAppViewRestore') pauseCb && pauseCb(false);
+    });
+    // заранее подгружаем рекламу, чтобы показ был без ожидания
+    b.send('VKWebAppCheckNativeAds', { ad_format: 'interstitial' }).catch(() => { });
+    b.send('VKWebAppCheckNativeAds', { ad_format: 'reward' }).catch(() => { });
+    return b;
+  }
+  // запись кусками по 3800 знаков: у VK не больше 4096 на ключ
+  async function vkFlush() {
+    if (!vk || vkWriting || vkPending == null) return;
+    vkWriting = true; const j = vkPending; vkPending = null;
+    try {
+      const parts = []; for (let i = 0; i < j.length; i += VK_CHUNK) parts.push(j.slice(i, i + VK_CHUNK));
+      for (let i = 0; i < parts.length; i++) await vk.send('VKWebAppStorageSet', { key: 'ks' + i, value: parts[i] });
+      await vk.send('VKWebAppStorageSet', { key: 'ksn', value: String(parts.length) });
+    } catch (e) { if (vkPending == null) vkPending = j; }
+    vkWriting = false;
+    if (vkPending != null) setTimeout(vkFlush, 2000);
+  }
+  async function vkAd(format) {
+    try { await vk.send('VKWebAppCheckNativeAds', { ad_format: format }); } catch (e) { }
+    const r = await vk.send('VKWebAppShowNativeAds', { ad_format: format });
+    vk.send('VKWebAppCheckNativeAds', { ad_format: format }).catch(() => { });
+    return !!(r && r.result);
+  }
+
   async function connectGP() {
     const ready = new Promise(res => { window.onGPInit = g => res(g); });
     const q = `?projectId=${encodeURIComponent(GP_CONFIG.projectId)}&publicToken=${encodeURIComponent(GP_CONFIG.publicToken)}&callback=onGPInit`;
@@ -45,10 +93,18 @@ const Platform = (() => {
   }
 
   return {
-    get active() { return !!(gp || sdk); },
-    get hasAds() { return !!(gp || sdk) || mock; },
+    get active() { return !!(gp || sdk || vk); },
+    get hasAds() { return !!(gp || sdk || vk) || mock; },
     get hasBoard() { return !!gp || mock; },
+    // «Позвать друзей» и поддержка: обязательны для каталога VK
+    get hasShare() { return !!vk || mock; },
+    get support() { return vk || mock ? VK_SUPPORT : ''; },
+    async share() {
+      if (mock) { alert('Тут откроется «Поделиться» VK'); return; }
+      try { if (vk) await vk.send('VKWebAppShare', { link: 'https://vk.com/app' + vkParams.get('vk_app_id') }); } catch (e) { }
+    },
     async connect() {
+      if (vkOn) { try { vk = await connectVK(); return true; } catch (e) { vk = null; } }
       if (gpOn()) { try { gp = await connectGP(); return true; } catch (e) { gp = null; } }
       if (!embedded) return false;
       try { sdk = await connectPikabu(); return true; } catch (e) { sdk = null; return false; }
@@ -57,8 +113,9 @@ const Platform = (() => {
     ready() { try { if (gp) gp.gameStart(); else if (sdk) sdk.gameStarted(); } catch (e) { } },
     gameplay(on) { try { if (gp) on ? gp.gameplayStart() : gp.gameplayStop(); } catch (e) { } },
     // GamePush: поле игрока save (строка), заводится в панели «Игроки → Поля». Пикабу: ключ kopeyka-save в sdk.storage
-    cloudLoad() { try { if (gp) return gp.player.get('save') || null; return sdk ? sdk.storage.get(PKB_KEY) ?? null : null; } catch (e) { return null; } },
+    cloudLoad() { try { if (vk) return vkSave; if (gp) return gp.player.get('save') || null; return sdk ? sdk.storage.get(PKB_KEY) ?? null : null; } catch (e) { return null; } },
     cloudSave(json, now) {
+      if (vk) { vkPending = json; if (now || performance.now() - flushT > 30000) { flushT = performance.now(); vkFlush(); } return; }
       if (!gp && !sdk) return;
       try { if (gp) gp.player.set('save', json); else sdk.storage.set(PKB_KEY, json); } catch (e) { return; }
       if (now || performance.now() - flushT > 30000) { flushT = performance.now(); (gp ? gp.player.sync() : sdk.storage.flush()).catch(() => { }); }
@@ -72,6 +129,7 @@ const Platform = (() => {
     async rewarded() {
       if (mock) { await new Promise(r => setTimeout(r, 1000)); return true; }
       try {
+        if (vk) return await vkAd('reward');
         if (gp) return (await gp.ads.showRewardedVideo()) === true;
         if (sdk) { const r = await pkbAd('rewarded'); return !!(r && r.rendered && r.reward === true); }
         return false;
@@ -80,7 +138,8 @@ const Platform = (() => {
     async fullscreen() {
       if (mock) { await new Promise(r => setTimeout(r, 400)); return; }
       try {
-        if (gp && gp.ads.isFullscreenAvailable) await gp.ads.showFullscreen({ showCountdownOverlay: true });
+        if (vk) await vkAd('interstitial');
+        else if (gp && gp.ads.isFullscreenAvailable) await gp.ads.showFullscreen({ showCountdownOverlay: true });
         else if (sdk) await pkbAd('fullscreen'); // Пикабу сам не даёт показывать чаще раза в 120 с
       } catch (e) { }
     },
