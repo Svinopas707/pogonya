@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Погоня по райцентру</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hide">
+  <div class="hrow">
+    <div class="box" id="hTime">0:00</div>
+    <div id="hStars"></div>
+    <div class="box"><i class="coin"></i><span id="hCoins">0</span><span id="hTalI" class="hide"><i class="tal"></i><span id="hTal">0</span></span></div>
+  </div>
+  <div id="hHp"><div id="hHpFill"></div></div>
+  <div id="hFx"></div>
+  <button id="bPause" class="ico" aria-label="Пауза">II</button>
+</div>
+
+<div id="hint" class="hide"></div>
+
+<div id="menu" class="scr hide">
+  <h1 id="title">ПОГОНЯ<small>ПО РАЙЦЕНТРУ</small></h1>
+  <p class="sub">уходи от патруля</p>
+  <canvas id="pv" width="160" height="132"></canvas>
+  <p id="mCar" class="carname"></p>
+  <div id="mKit" class="kit"></div>
+  <button class="btn big" id="bPlay">Поехали</button>
+  <button class="btn ad" id="bBoost">Старт с нитро и щитом <small>реклама</small></button>
+  <div class="row mrow">
+    <button class="btn" id="bGarage">Гараж</button>
+    <button class="btn" id="bShop">Магазин</button>
+    <button class="btn" id="bBoard">Рекорды</button>
+  </div>
+  <p class="small" id="mBest"></p>
+  <div id="mRank" class="tasks"></div>
+  <div id="mTasks" class="tasks"></div>
+  <button id="bSound" class="ico corner" aria-label="Звук"></button>
+</div>
+
+<div id="garage" class="scr hide">
+  <div class="gtop">
+    <button class="btn sm" id="gBack">Назад</button>
+    <div class="box"><i class="coin"></i><span id="gCoins">0</span><i class="tal"></i><span id="gTal">0</span></div>
+  </div>
+  <div class="gview">
+    <button class="btn sm arrow" id="gPrev" aria-label="Предыдущая">&lt;</button>
+    <canvas id="gpv" width="160" height="132"></canvas>
+    <button class="btn sm arrow" id="gNext" aria-label="Следующая">&gt;</button>
+  </div>
+  <p class="carname" id="gName"></p>
+  <button class="btn" id="gAct"></button>
+  <button class="btn ad" id="gTest">Тест-драйв на один заезд <small>реклама</small></button>
+  <div class="tabs" id="gTabs">
+    <button data-tab="car">Машина</button><button data-tab="paint">Цвет</button><button data-tab="tune">Тюнинг</button><button data-tab="sk">Умения</button><button data-tab="fx">Стиль</button>
+  </div>
+  <div class="gpanel" id="pCar">
+    <p class="small desc" id="gDesc"></p>
+    <p class="small perk" id="gPerk"></p>
+    <div id="gStats"></div>
+  </div>
+  <div class="gpanel" id="pPaint">
+    <p class="small" id="gPaintNote"></p>
+    <div class="paints" id="gPaint"></div>
+    <h2 id="gLivH">Ливреи</h2>
+    <div class="livs" id="gLiv"></div>
+  </div>
+  <div class="gpanel" id="pTune">
+    <p class="small">для этой машины</p>
+    <div id="gUp"></div>
+  </div>
+  <div class="gpanel" id="pSk">
+    <p class="small">для всех машин</p>
+    <div id="gSk" class="uplist"></div>
+  </div>
+  <div class="gpanel" id="pFx">
+    <p class="small">для всех машин, нажми, чтобы примерить</p>
+    <h2>Следы шин</h2>
+    <div class="livs" id="gTr"></div>
+    <h2>Дым из выхлопа</h2>
+    <div class="livs" id="gSm"></div>
+  </div>
+</div>
+
+<div id="over" class="scr hide">
+  <h1 id="oTitle"></h1>
+  <div class="stats">
+    <p>Продержался <b id="oTime"></b></p>
+    <p>Лучшее <b id="oBest"></b></p>
+    <p>Патрульных в кювете <b id="oWreck"></b></p>
+    <p>Снёс по пути <b id="oSmash"></b></p>
+    <p>Впритирку <b id="oNear"></b></p>
+    <p>Монеты <b id="oCoins"></b></p>
+  </div>
+  <button class="btn ad" id="oRevive">Удрать ещё раз <small>реклама</small></button>
+  <button class="btn tl" id="oReviveT">Удрать ещё раз за 5 <i class="tal"></i></button>
+  <button class="btn big" id="oAgain">Ещё заезд</button>
+  <button class="btn" id="oBuy"></button>
+  <div id="oGoal" class="tasks"></div>
+  <div id="oTasks" class="tasks"></div>
+  <div class="row orow">
+    <button class="btn ad sm" id="oDouble">Монеты ×2 <small>реклама</small></button>
+    <button class="btn ad sm" id="oTalAd">+2 <i class="tal"></i> талона <small>реклама</small></button>
+  </div>
+  <div class="row">
+    <button class="btn" id="oGarage">Гараж</button>
+    <button class="btn" id="oMenu">Меню</button>
+  </div>
+</div>
+
+<div id="shop" class="scr hide">
+  <div class="gtop">
+    <button class="btn sm" id="sBack">Назад</button>
+    <div class="box"><i class="coin"></i><span id="sCoins">0</span><i class="tal"></i><span id="sTal">0</span></div>
+  </div>
+  <h1>Магазин</h1>
+  <div id="sList" class="slist"></div>
+</div>
+
+<div id="daily" class="scr hide">
+  <h1>Подарок дня</h1>
+  <p class="sub" id="dSub"></p>
+  <div id="dGrid" class="dgrid"></div>
+  <button class="btn big" id="dTake">Забрать</button>
+  <button class="btn ad" id="dTake2">Забрать ×2 <small>реклама</small></button>
+</div>
+
+<div id="pause" class="scr hide">
+  <h1>Пауза</h1>
+  <button class="btn big" id="pGo">Дальше</button>
+  <button class="btn" id="pQuit">В меню</button>
+</div>
+
+<script src="platform.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
