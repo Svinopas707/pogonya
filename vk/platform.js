@@ -13,7 +13,7 @@ const GP_CONFIG = {
 // ВКонтакте и Одноклассники (сборка .\build.ps1 -VK): VK Bridge (dev.vk.com/ru/bridge), узнаём по vk_app_id в адресе.
 // Сохранение в VKWebAppStorage, реклама interstitial и reward, рекламы при запуске нет (требование модерации VK).
 // Покупки за голоса требуют своего сервера для callback-запросов VK, его нет, поэтому на VK покупки выключены.
-const VK_SUPPORT = ''; // ссылка на поддержку для меню (сообщество VK или почта), вписывает сборка -VK
+const VK_SUPPORT = 'https://vk.ru/daitealtushku'; // ссылка на поддержку для меню (сообщество VK или почта), вписывает сборка -VK
 const Platform = (() => {
   const GP_URLS = ['https://gs.eponesh.com/sdk/game-score.js', 'https://s3.gamepush.com/files/gs/sdk/game-score.js', 'https://gamepush.com/sdk/game-score.js'];
   const PKB_URL = 'https://games.pikabu.ru/sdk/sdk.js', PKB_KEY = 'kopeyka-save';
