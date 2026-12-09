@@ -56,6 +56,18 @@ i.tal { display: inline-block; width: 13px; height: 9px; vertical-align: -1px; b
 .kt * { pointer-events: none; }
 
 #hint { position: fixed; left: 50%; bottom: 14vh; transform: translateX(-50%); width: min(360px, 90vw); text-align: center; line-height: 1.8; background: var(--panel); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); padding: 10px 12px; pointer-events: none; font-size: 10px; }
+/* обучение: шаг, полоска выполнения, подсветка половин экрана и элементов HUD */
+#hint small { display: block; font-size: 8px; color: var(--mute); margin-bottom: 4px; }
+#hint .tb { height: 6px; background: var(--line); margin-top: 8px; }
+#hint .tb div { height: 100%; width: 0; background: var(--yel); }
+#hint.ok { border-color: var(--grn); } #hint.ok .tb div { background: var(--grn); }
+.tutside { position: fixed; top: 0; bottom: 0; width: 50%; pointer-events: none; display: flex; align-items: center; justify-content: center; background: rgba(232, 184, 58, 0.14); animation: tutp 0.8s steps(2) infinite; }
+#tutL { left: 0; border-right: 2px dashed var(--yel); } #tutR { right: 0; border-left: 2px dashed var(--yel); }
+.tutside b { font-size: 44px; font-weight: normal; color: var(--yel); text-shadow: 3px 3px 0 var(--line); }
+@keyframes tutp { 50% { background: rgba(232, 184, 58, 0.28); } }
+.glow { outline: 3px solid var(--yel); outline-offset: 4px; animation: tutg 0.6s steps(2) infinite; }
+@keyframes tutg { 50% { outline-color: transparent; } }
+#tutSkip { position: fixed; left: 50%; bottom: 4vh; transform: translateX(-50%); font-family: inherit; font-size: 8px; color: var(--mute); background: var(--panel); border: 2px solid var(--line); padding: 7px 9px; cursor: pointer; }
 
 /* экраны */
 .scr { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: rgba(29, 31, 36, 0.55); overflow-y: auto; }

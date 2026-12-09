@@ -1196,7 +1196,7 @@ function startRun(opts) {
   cops = []; coins = []; parts = []; skids = []; pops = []; debris = []; spikes = []; heli = null; civs = []; trains = [];
   const car = carById(carId), cp = save.color[carId] || '';
   player.rad = car.rad || 6.5; player.lights = !!car.beacon; player.glow = !opts.car && cp === 'L:neon';
-  run = { t: 0, car: carId, test: !!opts.car, coins: 0, wrecks: 0, smash: 0, stashes: 0, stars: 1, starStep: save.runs < 2 ? 30 : 22, spawnT: 2, revived: false, doubled: false, over: false, hintT: save.runs === 0 ? 7 : 0, fx: { nitro: 0, magnet: 0, shield: 0 }, stash: null, stashT: 6, dist: 'center', spikeT: 5, blockT: 6, flat: 0, taskCoins: 0, taskT: 0,
+  run = { t: 0, car: carId, test: !!opts.car, coins: 0, wrecks: 0, smash: 0, stashes: 0, stars: 1, starStep: save.runs < 2 ? 30 : 22, spawnT: 2, revived: false, doubled: false, over: false, hintT: !save.tut && !opts.car ? 1 : 0, fx: { nitro: 0, magnet: 0, shield: 0 }, stash: null, stashT: 6, dist: 'center', spikeT: 5, blockT: 6, flat: 0, taskCoins: 0, taskT: 0,
     trainT: 2, drown: false, job: null, jobT: 25 + Math.random() * 10, jobs: 0, tal: 0, talon: null, talT: 50 + Math.random() * 30, combo: 0, bestCombo: 0, lastWreck: -9, near: 0, flash: 0, sc: 0, lost: 0, esc: 0, risk: 0, wf: 0, steerT: -9, night: save.runs >= 2 && Math.random() < 0.35 };
   if (opts.boost) { run.fx.nitro = 4 + sk('nitro'); run.fx.shield = 8 + 1.5 * sk('shield'); }
   // багажник: выбранное тратится по штуке (кроме тест-драйва)
@@ -1220,21 +1220,70 @@ function startRun(opts) {
   cam.x = player.x; cam.y = player.y;
   mode = 'play'; paused = false;
   show('hud'); Platform.gameplay(true); Snd.music(1);
-  run.tut = run.hintT ? 0 : -1; run.tutOn = false;
+  run.tut = -1; run.tc = 0; run.tipT = 0;
+  if (run.hintT) { run.night = false; tutStart(); }
 }
-// обучение в первом заезде: подсказки по очереди, каждая про одно действие
+// обучение: первый заезд учебный. Шаги идут по действиям игрока, а не по времени:
+// сделал, что просят, — полоска заполнилась, следующий шаг. Пока идёт обучение, время и розыск стоят, машина не ломается.
+const touchy = () => matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && innerWidth < 900);
 const TUT = [
-  { at: 0, dur: 6, t: 'Жми слева или справа от середины, чтобы рулить. Газ жмётся сам.' },
-  { at: 8, dur: 6, t: 'Резко уходи в сторону: патрульный на хвосте влетит в забор или в другого.' },
-  { at: 17, dur: 6, t: 'Сломанный патрульный приносит монеты. Шипы и река тоже работают на тебя.' },
-  { at: 26, dur: 6, t: 'Проскочи впритирку к патрулю 3 раза, получишь нитро.' },
-  { at: 35, dur: 7, t: 'Спрячься за домами: 5 секунд без глаз патруля, и одна звезда слетит.' },
+  { id: 'left', need: 0.6, t: () => touchy() ? 'Зажми левую половину экрана, чтобы повернуть налево' : 'Зажми A или стрелку влево: поворот налево' },
+  { id: 'right', need: 0.6, t: () => touchy() ? 'Теперь правую половину: поворот направо' : 'Теперь D или стрелку вправо: поворот направо' },
+  { id: 'coins', need: 3, t: 'Собери 3 монеты на дороге' },
+  { id: 'cop', need: 1, t: 'Патруль на хвосте! Резко сверни у стены, чтобы он разбился' },
+  { id: 'stars', need: 3.5, t: 'Звёзды показывают розыск: чем дольше едешь, тем больше патруля' },
+  { id: 'hp', need: 3.5, t: 'Полоса показывает прочность. Кончится, и заезд окончен' },
 ];
-function tutStep() {
-  if (!run || run.tut == null || run.tut < 0) return;
-  const s = TUT[run.tut];
-  if (!run.tutOn && run.t >= s.at) { hint(s.t); run.tutOn = true; }
-  else if (run.tutOn && run.t >= s.at + s.dur) { hint(null); run.tutOn = false; run.tut = run.tut + 1 < TUT.length ? run.tut + 1 : -1; }
+const tutActive = () => !!run && run.tut >= 0;
+function tutStart() { run.tut = 0; tutShow(); }
+function tutShow() {
+  const s = TUT[run.tut]; run.tp = 0; run.tw = 0; run.tOk = 0; run.tc0 = run.tc;
+  const h = $('hint'); h.classList.remove('ok', 'hide');
+  h.innerHTML = `<small>Обучение ${run.tut + 1}/${TUT.length}</small><span>${typeof s.t === 'function' ? s.t() : s.t}</span><div class="tb"><div id="tutBar"></div></div>`;
+  $('tutL').classList.toggle('hide', s.id !== 'left'); $('tutR').classList.toggle('hide', s.id !== 'right');
+  $('hStars').classList.toggle('glow', s.id === 'stars'); $('hHp').classList.toggle('glow', s.id === 'hp');
+  $('tutSkip').classList.remove('hide');
+}
+function tutStep(dt, steer) {
+  if (!tutActive()) return;
+  player.hp = player.maxHp;
+  if (run.tOk > 0) { run.tOk -= dt; if (run.tOk <= 0) { if (run.tut + 1 < TUT.length) { run.tut++; tutShow(); } else tutEnd(true); } return; }
+  const s = TUT[run.tut]; run.tw += dt;
+  if (s.id === 'left') { if (steer < 0) run.tp += dt; }
+  else if (s.id === 'right') { if (steer > 0) run.tp += dt; }
+  else if (s.id === 'coins') run.tp = run.tc - run.tc0;
+  else if (s.id === 'cop') {
+    if (!cops.length) spawnCop();
+    if (cops.some(c => c.dead) || run.tw > 30) run.tp = 1;
+  } else run.tp += dt;
+  const bar = $('tutBar'); if (bar) bar.style.width = (clamp(run.tp / s.need, 0, 1) * 100).toFixed(0) + '%';
+  if (run.tp >= s.need) { run.tOk = 0.7; $('hint').classList.add('ok'); $('tutL').classList.add('hide'); $('tutR').classList.add('hide'); Snd.bonus(); }
+}
+function tutEnd(done) {
+  run.tut = -1; save.tut = 1; hint(null); run.spawnT = 2;
+  if (done) { run.coins += 50; popup(W2 / 2, H2 * 0.3, 'Обучение пройдено! +50', '#8fc25a', 2.2, true); Snd.star(); }
+  writeSave();
+}
+// подсказка к месту, один раз за всё время: показывается, когда игрок впервые встретил механику
+function tip(id, text) {
+  if (!run || tutActive() || run.tipT > 0) return;
+  save.tips = save.tips || {}; if (save.tips[id]) return;
+  save.tips[id] = 1; hint(text); run.tipT = 5;
+}
+// метки обучения в мире: кольцо и стрелка над целью (монета или патрульный), у края экрана значок
+function tutMarks(cx, cy) {
+  const id = TUT[run.tut].id; let t = null, bd = 1e9;
+  if (id === 'coins') { for (const c of coins) { if (c.bonus || c.got) continue; const d = Math.hypot(c.x - player.x, c.y - player.y); if (d < bd) { bd = d; t = c; } } }
+  else if (id === 'cop') { for (const c of cops) { if (c.dead) continue; const d = Math.hypot(c.x - player.x, c.y - player.y); if (d < bd) { bd = d; t = c; } } }
+  if (!t) return;
+  const col = id === 'cop' ? '#d84a3c' : '#e8b83a', x = Math.round(t.x - cx), y = Math.round(t.y - cy);
+  if (x < 0 || x > BW || y < 0 || y > BH) { if (id === 'coins') edgeMark(t.x, t.y, cx, cy, 'coin', col); return; }
+  const r = (id === 'cop' ? 14 : 8) + Math.round(Math.abs(Math.sin(time * 5)) * 3), n = id === 'cop' ? 20 : 12;
+  g.fillStyle = col;
+  for (let i = 0; i < n; i++) { const a = i / n * TAU + time * 2; g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y - 2 + Math.sin(a) * r * 0.8), 2, 2); }
+  const ay = y - r - 9 - Math.round(Math.abs(Math.sin(time * 6)) * 4);
+  g.fillStyle = '#1d1f24'; for (let i = 0; i < 5; i++) g.fillRect(x - 5 + i, ay + i - 1, 11 - i * 2, 2);
+  g.fillStyle = col; for (let i = 0; i < 4; i++) g.fillRect(x - 3 + i, ay + i, 7 - i * 2, 1);
 }
 
 // ---------- физика ----------
@@ -1770,14 +1819,16 @@ const stashValue = () => Math.round((15 + 15 * run.stars) * (1 + 0.25 * sk('stas
 function update(dt) {
   time += dt;
   if (mode !== 'play' || paused) { menuCam(dt); return; }
-  run.t += dt; run.sc += dt;
+  if (!tutActive()) { run.t += dt; run.sc += dt; }
   const st = Math.min(5, 1 + Math.floor(run.sc / run.starStep));
-  if (st > run.stars) { run.stars = st; Snd.star(); Snd.music(st >= 5 ? 3 : st >= 3 ? 2 : 1); popup(W2 / 2, H2 * 0.3, 'Розыск повышен', '#e8b83a', 1.8, true); if (st === 5) ach('star5'); }
-  tutStep();
+  if (st > run.stars) { run.stars = st; Snd.star(); Snd.music(st >= 5 ? 3 : st >= 3 ? 2 : 1); popup(W2 / 2, H2 * 0.3, 'Розыск повышен', '#e8b83a', 1.8, true); if (st === 5) ach('star5'); if (st === 2) tip('hide', 'Спрячься за домами: 5 секунд тебя не видят, и одна звезда слетит'); }
+  if (run.tipT > 0) { run.tipT -= dt; if (run.tipT <= 0) hint(null); }
   const fx = run.fx; for (const k in fx) fx[k] = Math.max(0, fx[k] - dt);
   // игрок
   const steer = (keys.l || touch.l ? -1 : 0) + (keys.r || touch.r ? 1 : 0);
   if (steer) run.steerT = run.t;
+  tutStep(dt, steer);
+  if (mode !== 'play') return;
   const base = stats(run.car).spd;
   player.max = (fx.nitro > 0 ? base * 1.45 : base) * (run.flat > 0 ? 0.62 : 1);
   player.grip = stats(run.car).grip * (run.flat > 0 ? 0.7 : 1);
@@ -1822,7 +1873,7 @@ function update(dt) {
     heli.th -= dt; if (heli.th <= 0) { heli.th = 0.11; Snd.rotor(clamp(1 - Math.hypot(heli.x - cam.x, heli.y - cam.y) / 400, 0.1, 1)); }
   }
   run.lit = lit;
-  if (run.spawnT <= 0 && alive < maxCops) { spawnCop(); run.spawnT = lit ? 0.8 : 1.4; }
+  if (run.spawnT <= 0 && alive < maxCops && !tutActive()) { spawnCop(); run.spawnT = lit ? 0.8 : 1.4; }
   // шипы со второй звезды, заставы с третьей
   if (run.stars >= 2) { run.spikeT -= dt; if (run.spikeT <= 0) { const p = roadAhead(230 + Math.random() * 60); if (p) { dropSpikes(p); run.spikeT = 13 - run.stars * 1.4 + Math.random() * 4; } else run.spikeT = 0.5; } }
   if (run.stars >= 3) { run.blockT -= dt; if (run.blockT <= 0) run.blockT = roadblock() ? 30 - run.stars * 3 + Math.random() * 6 : 0.5; }
@@ -1859,7 +1910,7 @@ function update(dt) {
     if (fx.magnet > 0 && !c.bonus && d < 95 && d > 1) { c.x += dx / d * 240 * dt; c.y += dy / d * 240 * dt; }
     if (d < (player.air > 0 ? 0 : 10)) {
       c.got = true;
-      if (c.bonus) takeBonus(c); else { run.coins++; Snd.coin(); }
+      if (c.bonus) takeBonus(c); else { run.coins++; run.tc++; Snd.coin(); }
     }
   }
   coins = coins.filter(c => !c.got);
@@ -1889,7 +1940,7 @@ function update(dt) {
     if (d < player.rad + c.rad + 4) { if (c.nm == null) { c.nm = run.t; c.nmV = Math.hypot(player.vx - c.vx, player.vy - c.vy); } }
     else if (c.nm != null && d > player.rad + c.rad + 13) {
       if (!(c.touch >= c.nm) && c.nmV > 55 && player.air <= 0) {
-        run.near++; save.near++; run.coins += 5; track('near'); popupW(player.x, player.y - 14, 'Впритирку +5', '#8fd0e8'); Snd.coin();
+        run.near++; save.near++; run.coins += 5; track('near'); popupW(player.x, player.y - 14, 'Впритирку +5', '#8fd0e8'); Snd.coin(); tip('near', 'Это «впритирку»: проскочи рядом с патрулём 3 раза, получишь нитро');
         // риск копит нитро: три раза впритирку — рывок
         if (c.cop && ++run.risk >= 3) { run.risk = 0; run.fx.nitro = Math.max(run.fx.nitro, 2.5 + 0.5 * sk('nitro')); popup(W2 / 2, H2 * 0.3, 'Нитро за риск!', '#f2a03a', 1.4, true); Snd.bonus(); }
       }
@@ -1956,6 +2007,7 @@ function icon(x, y, kind) {
   else if (kind === 'nitro') { F('#e2682f', -4, -4, 9, 9); F('#f6dc84', 0, -3, 2, 3); F('#f6dc84', -2, -1, 5, 2); F('#f6dc84', -1, 1, 2, 3); }
   else if (kind === 'magnet') { F('#3f6a98', -4, -4, 9, 9); F('#d84a3c', -3, -3, 2, 5); F('#d84a3c', 2, -3, 2, 5); F('#d84a3c', -3, 1, 7, 2); F('#efe8d6', -3, -3, 2, 1); F('#efe8d6', 2, -3, 2, 1); }
   else if (kind === 'shield') { F('#8c2a24', -4, -4, 9, 9); F('#e8b83a', -2, -2, 5, 4); F('#8c2a24', -1, -1, 3, 2); F('#e8b83a', -2, 3, 5, 1); }
+  else if (kind === 'coin') { F('#7a5a14', -4, -4, 9, 9); F('#e8b83a', -3, -3, 7, 7); F('#f6dc84', -3, -3, 2, 3); }
   else if (kind === 'stash') { F('#8a6440', -4, -3, 9, 8); F('#a8814e', -3, -2, 7, 6); F('#6b4a32', -1, -5, 3, 2); F('#e8b83a', -1, -1, 3, 3); }
   else if (kind === 'box') { F('#b07a45', -4, -3, 9, 8); F('#c99460', -4, -3, 9, 2); F('#e8d3a0', -1, -3, 3, 8); F('#7a5230', -4, 4, 9, 1); }
   else if (kind === 'cake') { F('#efe8d6', -4, -4, 9, 9); F('#e48aa8', -3, -1, 7, 2); F('#f6dc84', -3, 2, 7, 2); F('#d84a3c', 0, -3, 1, 2); F('#e8b83a', 0, -4, 1, 1); }
@@ -2191,6 +2243,7 @@ function render() {
       const ax = clamp(x, 4, BW - 5), ay = clamp(y, 4, BH - 5);
       g.fillStyle = (time * 4 | 0) % 2 ? '#d84a3c' : '#4a7fd8'; g.fillRect(Math.round(ax) - 2, Math.round(ay) - 2, 4, 4);
     }
+    if (run.tut >= 0) tutMarks(cx, cy);
     if (run.stash) edgeMark(run.stash.x, run.stash.y, cx, cy, 'stash', '#e8b83a');
     if (run.talon) edgeMark(run.talon.x, run.talon.y, cx, cy, 'tal', '#d08ae8');
     if (run.job) edgeMark(run.job.x, run.job.y, cx, cy, run.job.got ? 'drop' : run.job.kind === 'cake' ? 'cake' : 'box', run.job.got ? '#8fc25a' : '#f2a03a');
@@ -2222,7 +2275,11 @@ const $ = id => document.getElementById(id);
 const SCR = ['menu', 'garage', 'over', 'pause', 'hud', 'shop', 'daily'];
 // баннер внизу только на экранах меню, не во время заезда и не при «Без рекламы»
 function show(...ids) { for (const s of SCR) $(s).classList.toggle('hide', !ids.includes(s)); Platform.sticky(adsOn() && !ids.includes('hud') && !ids.includes('pause')); }
-function hint(t) { const h = $('hint'); if (!t) { h.classList.add('hide'); return; } h.textContent = t; h.classList.remove('hide'); }
+function hint(t) {
+  const h = $('hint'); h.classList.remove('ok');
+  if (!t) { h.classList.add('hide'); for (const id of ['tutL', 'tutR', 'tutSkip']) $(id).classList.add('hide'); $('hStars').classList.remove('glow'); $('hHp').classList.remove('glow'); return; }
+  h.textContent = t; h.classList.remove('hide');
+}
 const fmt = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const STAR = on => `<svg viewBox="0 0 9 9"><path fill="${on ? '#e8b83a' : '#4a4e56'}" stroke="#14161a" stroke-width="1" d="M4 0h1v2h1v1h3v1h-1v1h-1v2h1v2h-1v-1h-1v-1h-3v1h-1v1h-1v-2h1v-2h-1v-1h-1v-1h3v-1h1z"/></svg>`;
 let hudStars = -1, hudFx = '';
@@ -2585,7 +2642,8 @@ $('oGarage').onclick = () => openGarage(); $('oMenu').onclick = toMenu;
 $('oBuy').onclick = () => openGarage(run.car);
 $('bPause').onclick = () => setPause(true);
 $('pGo').onclick = () => setPause(false);
-$('pQuit').onclick = () => { setPause(false); run.over = true; toMenu(); };
+$('tutSkip').onclick = () => { if (tutActive()) tutEnd(false); };
+$('pQuit').onclick =() => { setPause(false); run.over = true; toMenu(); };
 function setPause(v) {
   if (mode !== 'play' && mode !== 'pause') return;
   paused = v; mode = v ? 'pause' : 'play';
