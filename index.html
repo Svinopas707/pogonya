@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Погоня по райцентру</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2612221333">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -20,15 +20,18 @@
   <button id="bPause" class="ico" aria-label="Пауза">II</button>
 </div>
 
+<div id="tutL" class="tutside hide"><b>&lt;</b></div>
+<div id="tutR" class="tutside hide"><b>&gt;</b></div>
 <div id="hint" class="hide"></div>
+<button id="tutSkip" class="hide">Пропустить обучение</button>
 
 <div id="menu" class="scr hide">
   <h1 id="title">ПОГОНЯ<small>ПО РАЙЦЕНТРУ</small></h1>
   <p class="sub">уходи от патруля</p>
   <canvas id="pv" width="160" height="132"></canvas>
   <p id="mCar" class="carname"></p>
-  <div id="mKit" class="kit"></div>
-  <button class="btn big" id="bPlay">Поехали</button>
+    <button class="btn big ny" id="bRides"></button>
+  <button class="btn big" id="bPlay">Погоня без конца</button>
   <button class="btn ad" id="bBoost">Старт с нитро и щитом <small>реклама</small></button>
   <div class="row mrow">
     <button class="btn" id="bGarage">Гараж</button>
@@ -39,6 +42,7 @@
     <button class="btn sm" id="bShare">Позвать друзей</button>
     <button class="btn sm" id="bHelp">Поддержка</button>
   </div>
+  <div id="mKit" class="kit"></div>
   <p class="small" id="mBest"></p>
   <div id="mRank" class="tasks"></div>
   <div id="mTasks" class="tasks"></div>
@@ -132,13 +136,41 @@
   <button class="btn ad" id="dTake2">Забрать ×2 <small>реклама</small></button>
 </div>
 
+<div id="rides" class="scr hide">
+  <div class="gtop"><button class="btn sm" id="rBack">Назад</button><div class="box" id="rSum"></div></div>
+  <h1>Рейсы</h1>
+  <div id="rList" class="rlist"></div>
+</div>
+
+<div id="brief" class="scr hide">
+  <p class="sub" id="bfNum"></p>
+  <h1 id="bfName"></h1>
+  <p class="btext" id="bfText"></p>
+  <div class="stats brule" id="bfRule"></div>
+  <button class="btn big" id="bfGo">Поехали</button>
+  <button class="btn" id="bfBack">Все рейсы</button>
+</div>
+
+<div id="rend" class="scr hide">
+  <h1 id="rTitle"></h1>
+  <div id="rStars" class="bst"></div>
+  <p class="btext" id="rText"></p>
+  <div class="stats" id="rInfo"></div>
+  <button class="btn ad big" id="rCont"></button>
+  <button class="btn big" id="rNext">Следующий рейс</button>
+  <button class="btn" id="rAgain">Ещё раз</button>
+  <button class="btn ad" id="rDouble">Монеты ×2 <small>реклама</small></button>
+  <button class="btn" id="rAll">Все рейсы</button>
+</div>
+
 <div id="pause" class="scr hide">
   <h1>Пауза</h1>
   <button class="btn big" id="pGo">Дальше</button>
   <button class="btn" id="pQuit">В меню</button>
 </div>
 
-<script src="platform.js"></script>
-<script src="game.js"></script>
+<script src="platform.js?v=2612221333"></script>
+<script src="rides.js?v=2612221333"></script>
+<script src="game.js?v=2612221333"></script>
 </body>
 </html>

@@ -21,13 +21,14 @@ const PAL = {
   cone: '#e2682f', signR: '#c0392b', signB: '#2f6ab0', urn: '#5a5e64', crate: '#b08550', crate2: '#8a6339',
   melon: '#4f8a3c', melon2: '#2f5a29', bush: '#5d8a3c', bush2: '#4a7331', conc: '#aba79e', conc2: '#8f8b83', sandP: '#d1bb85',
   contR: '#a5483a', contB: '#3f6a98', contY: '#c79f3a', tumba: '#ddd4bf', stW: '#e6e2d8', stR: '#c0392b', wat: '#5f97b8', blk: '#26272b',
+  snow: '#edf1f4', snow2: '#cdd8e1', twig: '#7d6a5c', mand: '#e88a2f', mand2: '#f0a850', skin: '#d9a684', pink: '#e48aa8', pea: '#8fc25a',
 };
 const GROUND = {
   asph: '#55585e', asph2: '#4d5056', asph3: '#5d6066', line: '#d9d6cc', curb: '#b5b2a9', walk: '#8f8c86', walk2: '#86837d',
   grass: '#7c9a4a', grass2: '#6f8c43', grass3: '#88a652', dirt: '#9a8466', dirt2: '#8c775a', pav: '#a39d90', pav2: '#958f83',
   sand: '#cdb98a', bed: '#7a5a3c', bed2: '#6a4c31', tyre: '#2a2a2e',
   water: '#3f6f8f', water2: '#5584a3', slab: '#8b887f', slab2: '#7a776f', crack: '#45484d', pot: '#3b3e43', patch: '#4a4d52',
-  fl1: '#d8b440', fl2: '#c0503c', fl3: '#e9e7e0', green: '#4f8f5a',
+  fl1: '#d8b440', fl2: '#c0503c', fl3: '#e9e7e0', green: '#4f8f5a', deep: '#3f6f8f', deep2: '#5584a3',
 };
 const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const shade = (c, f) => c.map(v => Math.max(0, Math.min(255, Math.round(v * f))));
@@ -292,7 +293,7 @@ function carM(key) {
 
 // ---------- постройки и мелочи ----------
 const STATIC = {};
-function stat(key, sx, sy, sz, f) { let s = STATIC[key]; if (!s) { s = STATIC[key] = bake(buildModel(sx, sy, sz, f)); s.key = key; } return s; }
+function stat(key, sx, sy, sz, f) { if (winter && !NO_SNOW.test(key)) { f = STATIC[key + '~w'] ? f : snowy(key, sz, f); key += '~w'; } let s = STATIC[key]; if (!s) { s = STATIC[key] = bake(buildModel(sx, sy, sz, f)); s.key = key; } return s; }
 // сбитый объект: та же модель, положенная набок
 const FALL = {};
 function fallen(s) {
@@ -537,6 +538,8 @@ const PROP = {
   bins: { dmg: 3, slow: 0.74, snd: 'metal', bits: ['cont', 'pine2', 'whit'] },
   tires: { dmg: 1.5, slow: 0.86, snd: 'rubber', bits: ['tire'] },
   tumba: { dmg: 3, slow: 0.8, snd: 'wood', bits: ['tumba', 'kR', 'kB'] },
+  drift: { dmg: 0, slow: 0.87, snd: 'leaf', bits: ['snow', 'snow2'], burst: true },
+  snowman: { dmg: 0, slow: 0.9, snd: 'leaf', bits: ['snow', 'snow2', 'snow', 'pO'], burst: true },
   sortir: { dmg: 2, slow: 0.8, snd: 'wood', bits: ['log', 'wood', 'tinG'] },
 };
 
@@ -552,7 +555,7 @@ function rowKind(by) {
   return m === 2 ? 'rail' : m === 5 ? 'river' : null;
 }
 // часть мостов разрушена: провал посередине, перед ним трамплины
-const bridgeBroken = (bx, by) => rowKind(by) === 'river' && hash(bx, by, SEED + 31) < 0.35;
+const bridgeBroken = (bx, by) => rowKind(by) === 'river' && (RIDE ? !!RIDE.gaps : hash(bx, by, SEED + 31) < 0.35);
 function inGap(x, y) { const bx = Math.floor(x / P), by = Math.floor(y / P); if (!bridgeBroken(bx, by)) return false; const lx = x - bx * P, ly = y - by * P; return lx >= 0 && lx < R && ly >= GAP_Y0 && ly < GAP_Y1; }
 // есть ли сломанный мост на вертикальной дороге между y0 и y1
 function brokenBetween(x, y0, y1) {
@@ -564,7 +567,7 @@ const blocks = new Map();
 function blockKey(bx, by) { return bx + ',' + by; }
 function getBlock(bx, by) {
   const k = blockKey(bx, by); let b = blocks.get(k);
-  if (!b) { b = genBlock(bx, by); blocks.set(k, b); if (blocks.size > 160) { const first = blocks.keys().next().value; blocks.delete(first); } }
+  if (!b) { b = genBlock(bx, by); if (winter) winterize(b); blocks.set(k, b); if (blocks.size > 160) { const first = blocks.keys().next().value; blocks.delete(first); } }
   return b;
 }
 function districtOf(bx, by) {
@@ -633,7 +636,7 @@ function genBlock(bx, by) {
   // река: вода во всю ширину квартала, дорога слева идёт по мосту; часть мостов разрушена
   if (kind === 'river') {
     b.type = 'river';
-    b.rects.push({ x: ox, y: by * P + RIV_Y0, w: I, h: RIV_Y1 - RIV_Y0 });
+    if (!winter) b.rects.push({ x: ox, y: by * P + RIV_Y0, w: I, h: RIV_Y1 - RIV_Y0 }); // зимой по льду можно ехать
     const rl = M.bridgeRail(); add(rl, -R - 1, RIV_Y0 - R - 2); add(rl, -2, RIV_Y0 - R - 2);
     for (let i = 0, k = 3 + Math.floor(r() * 3); i < k; i++) tree(20 + r() * 120, 8 + r() * 20);
     for (let i = 0, k = 3 + Math.floor(r() * 3); i < k; i++) bush(20 + r() * 120, RIV_Y1 - R + 8 + r() * 20);
@@ -681,7 +684,8 @@ function genBlock(bx, by) {
     tree(100, 50); tree(138, 70);
     parked(60, 144, 0);
   } else if (t === 'square') {
-    add(M.monument(), I / 2 - 7, I / 2 - 7, 'rect');
+    if (winter) { add(MW.elka(), I / 2 - 13, I / 2 - 13, { cx: 13, cy: 13, r: 8 }); b.elka = { x: ox + I / 2, y: oy + I / 2 }; }
+    else add(M.monument(), I / 2 - 7, I / 2 - 7, 'rect');
     for (const [x, y] of [[36, 70], [108, 70], [72, 36]]) prop('bench', M.bench(), x, y);
     for (const [x, y] of [[54, 54], [96, 96]]) prop('urn', M.urn(), x, y);
     for (let i = 0; i < 4; i++) bush(r() < 0.5 ? 50 + r() * 6 : 104 + r() * 6, 50 + r() * 60);
@@ -703,7 +707,7 @@ function genBlock(bx, by) {
     tree(20, 90); tree(136, 90);
   } else if (t === 'pond') {
     b.pond = { x: 26, y: 30, w: 104, h: 86 };
-    b.rects.push({ x: ox + 30, y: oy + 34, w: 96, h: 78 });
+    if (!winter) b.rects.push({ x: ox + 30, y: oy + 34, w: 96, h: 78 });
     for (let i = 0; i < 7; i++) { const a = r() * TAU; bush(78 + Math.cos(a) * 58, 73 + Math.sin(a) * 48); }
     prop('bench', M.bench(), 60, 128); prop('bench', M.bench(), 90, 128);
     tree(14, 14); tree(142, 140); tree(140, 16);
@@ -835,8 +839,8 @@ function groundOf(b) {
     for (let y = RIV_Y0; y < RIV_Y1; y += 10) px('#7d7972', 0, y, R, 1);
     if (d !== 'private') for (let y = RIV_Y0 + 4; y < RIV_Y1 - 4; y += 12) px(G.line, 21, y, 2, 6);
     if (bridgeBroken(b.bx, b.by)) {
-      px(G.water, 0, GAP_Y0, R, GAP_Y1 - GAP_Y0);
-      for (let i = 0; i < 10; i++) px(G.water2, Math.floor(r() * (R - 4)), GAP_Y0 + 3 + Math.floor(r() * (GAP_Y1 - GAP_Y0 - 6)), 3, 1);
+      px(G.deep, 0, GAP_Y0, R, GAP_Y1 - GAP_Y0);
+      for (let i = 0; i < 10; i++) px(G.deep2, Math.floor(r() * (R - 4)), GAP_Y0 + 3 + Math.floor(r() * (GAP_Y1 - GAP_Y0 - 6)), 3, 1);
       for (let x = 0; x < R; x++) { px('#5e5b55', x, GAP_Y0 - 1 - Math.floor(r() * 3), 1, 3); px('#5e5b55', x, GAP_Y1 - 2 + Math.floor(r() * 3), 1, 3); }
       for (let x = 2; x < R - 2; x += 5) { px('#b9b6ae', x, GAP_Y0 - 14, 3, 2); px('#b9b6ae', x, GAP_Y1 + 22, 3, 2); }
     }
@@ -846,6 +850,7 @@ function groundOf(b) {
     g.fillStyle = G.water; g.beginPath(); g.ellipse(R + q.x + q.w / 2, R + q.y + q.h / 2, q.w / 2 - 4, q.h / 2 - 4, 0, 0, TAU); g.fill();
     for (let i = 0; i < 40; i++) { const a = r() * TAU, k = Math.sqrt(r()) * 0.8; px(G.water2, Math.round(R + q.x + q.w / 2 + Math.cos(a) * k * (q.w / 2 - 8)), Math.round(R + q.y + q.h / 2 + Math.sin(a) * k * (q.h / 2 - 8)), 3, 1); }
   }
+  if (winter) winterGround(b, g);
   return (b.ground = c);
 }
 function isRoad(x, y) { const lx = ((x % P) + P) % P, ly = ((y % P) + P) % P; return lx < R || ly < R; }
@@ -1006,7 +1011,7 @@ function tasksHTML(live = true) {
 
 // ---------- сохранение ----------
 const KEY = 'kopeyka-save';
-let save = { coins: 0, best: 0, cars: ['kop'], car: 'kop', up: { eng: 0, steer: 0, armor: 0 }, sk: {}, tasks: ['time', 'smash', 'wreck'], tier: {}, tp: {}, runs: 0, wrecks: 0, sound: true, ach: [],
+let save = { coins: 0, best: 0, cars: ['kop'], car: 'kop', up: { eng: 0, steer: 0, armor: 0 }, sk: {}, tasks: ['time', 'smash', 'wreck'], tier: {}, tp: {}, runs: 0, wrecks: 0, sound: true, ach: [], rides: {}, tutR: 0,
   color: {}, paints: {}, xp: 0, lvl: 0, daily: { last: 0, streak: 0 }, noAds: false, bought: [], freeAds: { day: 0, n: 0 }, tal: 0, skins: {}, talAds: { day: 0, n: 0 }, near: 0, jobDay: 0, kit: {}, kitOn: {}, trails: [''], trail: '', smokes: [''], smoke: '' };
 // талоны начисляются сразу и пишутся в сохранение, чтобы не пропали при выходе из заезда
 function giveTal(n) { save.tal += n; if (run) run.tal = (run.tal || 0) + n; writeSave(); }
@@ -1187,21 +1192,22 @@ let spikes = [], heli = null, civs = [], trains = [];
 function startRun(opts) {
   opts = opts || {};
   // случайная карта и случайный старт: свой квартал, район и направление каждый заезд
-  SEED = (Math.random() * 1e9) | 0; blocks.clear();
-  SX = Math.floor(Math.random() * 121) - 60; SY = Math.floor(Math.random() * 121) - 60;
+  RIDE = opts.ride != null ? RIDES[opts.ride] : null; setWinter(!!RIDE || season());
+  SEED = RIDE ? RIDE.seed : (Math.random() * 1e9) | 0; blocks.clear();
+  SX = RIDE ? 0 : Math.floor(Math.random() * 121) - 60; SY = RIDE ? 0 : Math.floor(Math.random() * 121) - 60;
   const carId = opts.car || save.car, st = stats(carId), ox = SX * P, oy = SY * P;
-  const [sx0, sy0, sa] = [[ox + R / 2, oy + P + R + 60, -Math.PI / 2], [ox + R / 2, oy + R + 40, Math.PI / 2], [ox + R + 50, oy + R / 2, 0], [ox + R + 106, oy + R / 2, Math.PI]][Math.floor(Math.random() * 4)];
+  const [sx0, sy0, sa] = [[ox + R / 2, oy + P + R + 60, -Math.PI / 2], [ox + R / 2, oy + R + 40, Math.PI / 2], [ox + R + 50, oy + R / 2, 0], [ox + R + 106, oy + R / 2, Math.PI]][RIDE ? 2 : Math.floor(Math.random() * 4)];
   player = newCar(opts.car ? carId : carKey(carId), sx0, sy0, sa, st);
   player.spd = st.spd * 0.6; player.vx = Math.cos(sa) * player.spd; player.vy = Math.sin(sa) * player.spd;
   cops = []; coins = []; parts = []; skids = []; pops = []; debris = []; spikes = []; heli = null; civs = []; trains = [];
   const car = carById(carId), cp = save.color[carId] || '';
   player.rad = car.rad || 6.5; player.lights = !!car.beacon; player.glow = !opts.car && cp === 'L:neon';
-  run = { t: 0, car: carId, test: !!opts.car, coins: 0, wrecks: 0, smash: 0, stashes: 0, stars: 1, starStep: save.runs < 2 ? 30 : 22, spawnT: 2, revived: false, doubled: false, over: false, hintT: save.runs === 0 ? 7 : 0, fx: { nitro: 0, magnet: 0, shield: 0 }, stash: null, stashT: 6, dist: 'center', spikeT: 5, blockT: 6, flat: 0, taskCoins: 0, taskT: 0,
+  run = { t: 0, car: carId, test: !!opts.car, coins: 0, wrecks: 0, smash: 0, stashes: 0, stars: 1, starStep: save.runs < 2 ? 30 : 22, spawnT: 2, revived: false, doubled: false, over: false, hintT: !save.tut && !opts.car && !(RIDE && save.tutR) ? 1 : 0, fx: { nitro: 0, magnet: 0, shield: 0 }, stash: null, stashT: 6, dist: 'center', spikeT: 5, blockT: 6, flat: 0, taskCoins: 0, taskT: 0,
     trainT: 2, drown: false, job: null, jobT: 25 + Math.random() * 10, jobs: 0, tal: 0, talon: null, talT: 50 + Math.random() * 30, combo: 0, bestCombo: 0, lastWreck: -9, near: 0, flash: 0, sc: 0, lost: 0, esc: 0, risk: 0, wf: 0, steerT: -9, night: save.runs >= 2 && Math.random() < 0.35 };
   if (opts.boost) { run.fx.nitro = 4 + sk('nitro'); run.fx.shield = 8 + 1.5 * sk('shield'); }
   // багажник: выбранное тратится по штуке (кроме тест-драйва)
   run.heliT = 0; run.spare = 0; run.kitFix = 0;
-  if (!opts.car) {
+  if (!opts.car && !RIDE) {
     const used = [];
     for (const k of KIT) {
       if (!save.kitOn[k.id] || !(save.kit[k.id] > 0)) continue;
@@ -1216,25 +1222,77 @@ function startRun(opts) {
     }
     if (used.length) { writeSave(); popup(W2 / 2, H2 * 0.38, 'Из багажника: ' + used.join(', ').toLowerCase(), '#e8b83a', 2, true); }
   }
-  if (run.night && !run.hintT) popup(W2 / 2, H2 * 0.3, 'Вечерний заезд: монеты +20%', '#9fb4ff', 2.2, true);
+  if (RIDE) rideInit(opts.ride);
+  else if (run.night && !run.hintT) popup(W2 / 2, H2 * 0.3, 'Вечерний заезд: монеты +20%', '#9fb4ff', 2.2, true);
   cam.x = player.x; cam.y = player.y;
   mode = 'play'; paused = false;
   show('hud'); Platform.gameplay(true); Snd.music(1);
-  run.tut = run.hintT ? 0 : -1; run.tutOn = false;
+  run.tut = -1; run.tc = 0; run.tipT = 0;
+  if (run.hintT) { if (!RIDE) run.night = false; tutStart(); }
 }
-// обучение в первом заезде: подсказки по очереди, каждая про одно действие
+// обучение: первый заезд учебный. Шаги идут по действиям игрока, а не по времени:
+// сделал, что просят, — полоска заполнилась, следующий шаг. Пока идёт обучение, время и розыск стоят, машина не ломается.
+const touchy = () => matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && innerWidth < 900);
 const TUT = [
-  { at: 0, dur: 6, t: 'Жми слева или справа от середины, чтобы рулить. Газ жмётся сам.' },
-  { at: 8, dur: 6, t: 'Резко уходи в сторону: патрульный на хвосте влетит в забор или в другого.' },
-  { at: 17, dur: 6, t: 'Сломанный патрульный приносит монеты. Шипы и река тоже работают на тебя.' },
-  { at: 26, dur: 6, t: 'Проскочи впритирку к патрулю 3 раза, получишь нитро.' },
-  { at: 35, dur: 7, t: 'Спрячься за домами: 5 секунд без глаз патруля, и одна звезда слетит.' },
+  { id: 'left', need: 0.6, t: () => touchy() ? 'Зажми левую половину экрана, чтобы повернуть налево' : 'Зажми A или стрелку влево: поворот налево' },
+  { id: 'right', need: 0.6, t: () => touchy() ? 'Теперь правую половину: поворот направо' : 'Теперь D или стрелку вправо: поворот направо' },
+  { id: 'coins', need: 3, t: 'Собери 3 монеты на дороге' },
+  { id: 'cop', need: 1, t: 'Патруль на хвосте! Резко сверни у стены, чтобы он разбился' },
+  { id: 'stars', need: 3.5, t: 'Звёзды показывают розыск: чем дольше едешь, тем больше патруля' },
+  { id: 'hp', need: 3.5, t: 'Полоса показывает прочность. Кончится, и заезд окончен' },
 ];
-function tutStep() {
-  if (!run || run.tut == null || run.tut < 0) return;
-  const s = TUT[run.tut];
-  if (!run.tutOn && run.t >= s.at) { hint(s.t); run.tutOn = true; }
-  else if (run.tutOn && run.t >= s.at + s.dur) { hint(null); run.tutOn = false; run.tut = run.tut + 1 < TUT.length ? run.tut + 1 : -1; }
+const tutActive = () => !!run && run.tut >= 0;
+function tutStart() { run.tl = run.ride ? TUT.slice(0, 2) : save.tutR ? TUT.slice(2) : TUT; run.tut = 0; tutShow(); }
+function tutShow() {
+  const s = run.tl[run.tut]; run.tp = 0; run.tw = 0; run.tOk = 0; run.tc0 = run.tc;
+  const h = $('hint'); h.classList.remove('ok', 'hide');
+  h.innerHTML = `<small>Обучение ${run.tut + 1}/${run.tl.length}</small><span>${typeof s.t === 'function' ? s.t() : s.t}</span><div class="tb"><div id="tutBar"></div></div>`;
+  $('tutL').classList.toggle('hide', s.id !== 'left'); $('tutR').classList.toggle('hide', s.id !== 'right');
+  $('hStars').classList.toggle('glow', s.id === 'stars'); $('hHp').classList.toggle('glow', s.id === 'hp');
+  $('tutSkip').classList.remove('hide');
+}
+function tutStep(dt, steer) {
+  if (!tutActive()) return;
+  player.hp = player.maxHp;
+  if (run.tOk > 0) { run.tOk -= dt; if (run.tOk <= 0) { if (run.tut + 1 < run.tl.length) { run.tut++; tutShow(); } else tutEnd(true); } return; }
+  const s = run.tl[run.tut]; run.tw += dt;
+  if (s.id === 'left') { if (steer < 0) run.tp += dt; }
+  else if (s.id === 'right') { if (steer > 0) run.tp += dt; }
+  else if (s.id === 'coins') run.tp = run.tc - run.tc0;
+  else if (s.id === 'cop') {
+    if (!cops.length) spawnCop();
+    if (cops.some(c => c.dead) || run.tw > 30) run.tp = 1;
+  } else run.tp += dt;
+  const bar = $('tutBar'); if (bar) bar.style.width = (clamp(run.tp / s.need, 0, 1) * 100).toFixed(0) + '%';
+  if (run.tp >= s.need) { run.tOk = 0.7; $('hint').classList.add('ok'); $('tutL').classList.add('hide'); $('tutR').classList.add('hide'); Snd.bonus(); }
+}
+function tutEnd(done) {
+  run.tut = -1; hint(null); run.spawnT = 2;
+  if (run.ride) { save.tutR = 1; rideSay(); writeSave(); return; }
+  save.tut = 1;
+  if (done) { run.coins += 50; popup(W2 / 2, H2 * 0.3, 'Обучение пройдено! +50', '#8fc25a', 2.2, true); Snd.star(); }
+  writeSave();
+}
+// подсказка к месту, один раз за всё время: показывается, когда игрок впервые встретил механику
+function tip(id, text) {
+  if (!run || tutActive() || run.tipT > 0) return;
+  save.tips = save.tips || {}; if (save.tips[id]) return;
+  save.tips[id] = 1; hint(text); run.tipT = 5;
+}
+// метки обучения в мире: кольцо и стрелка над целью (монета или патрульный), у края экрана значок
+function tutMarks(cx, cy) {
+  const id = run.tl[run.tut].id; let t = null, bd = 1e9;
+  if (id === 'coins') { for (const c of coins) { if (c.bonus || c.got) continue; const d = Math.hypot(c.x - player.x, c.y - player.y); if (d < bd) { bd = d; t = c; } } }
+  else if (id === 'cop') { for (const c of cops) { if (c.dead) continue; const d = Math.hypot(c.x - player.x, c.y - player.y); if (d < bd) { bd = d; t = c; } } }
+  if (!t) return;
+  const col = id === 'cop' ? '#d84a3c' : '#e8b83a', x = Math.round(t.x - cx), y = Math.round(t.y - cy);
+  if (x < 0 || x > BW || y < 0 || y > BH) { if (id === 'coins') edgeMark(t.x, t.y, cx, cy, 'coin', col); return; }
+  const r = (id === 'cop' ? 14 : 8) + Math.round(Math.abs(Math.sin(time * 5)) * 3), n = id === 'cop' ? 20 : 12;
+  g.fillStyle = col;
+  for (let i = 0; i < n; i++) { const a = i / n * TAU + time * 2; g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y - 2 + Math.sin(a) * r * 0.8), 2, 2); }
+  const ay = y - r - 9 - Math.round(Math.abs(Math.sin(time * 6)) * 4);
+  g.fillStyle = '#1d1f24'; for (let i = 0; i < 5; i++) g.fillRect(x - 5 + i, ay + i - 1, 11 - i * 2, 2);
+  g.fillStyle = col; for (let i = 0; i < 4; i++) g.fillRect(x - 3 + i, ay + i, 7 - i * 2, 1);
 }
 
 // ---------- физика ----------
@@ -1254,7 +1312,7 @@ function stepCar(c, steer, dt, isPlayer) {
   } else {
     c.a += steer * c.turn * dt * clamp(sp / 60, 0.35, 1);
     c.spd = Math.min(c.max || c.topSpd, (c.spd || 0) + 70 * dt);
-    const k = 1 - Math.exp(-c.grip * dt);
+    const k = 1 - Math.exp(-c.grip * (iceAt(c.x, c.y) ? ICE_GRIP : 1) * dt);
     c.vx = lerp(c.vx, fx * c.spd, k); c.vy = lerp(c.vy, fy * c.spd, k);
   }
   c.x += c.vx * dt; c.y += c.vy * dt;
@@ -1320,13 +1378,14 @@ function knock(o, c, isPlayer) {
   o.down = true;
   const d = PROP[o.prop], x = o.x + o.s.sx / 2, y = o.y + o.s.sy / 2;
   if (!d.burst) debris.push({ m: fallen(o.s), x, y, a: Math.atan2(c.vy, c.vx) + (Math.random() - 0.5) * 0.9, vx: c.vx * 0.55, vy: c.vy * 0.55, va: (Math.random() - 0.5) * 7 });
-  const cols = d.bits.map(n => PAL[n]);
+  const cols = (winter && o.prop === 'bush' ? ['snow', 'twig'] : winter && o.prop === 'melons' ? ['mand', 'mand2'] : d.bits).map(n => PAL[n]);
   for (let i = 0; i < (d.burst ? 20 : 9); i++) parts.push({ x, y, z: 3 + Math.random() * 4, vx: c.vx * 0.3 + (Math.random() - 0.5) * 70, vy: c.vy * 0.3 + (Math.random() - 0.5) * 70, vz: 15 + Math.random() * 30, life: 0.7, max: 0.7, col: cols[i % cols.length], size: d.burst ? 2 : 1, grow: 0 });
   const pc = isPlayer && carById(run.car), sl = pc && pc.noSlow ? 0.99 : d.slow;
   c.vx *= sl; c.vy *= sl; c.spd *= sl;
   if (isPlayer) {
     // мелочь игрока не ранит, только тормозит; ранят дома, патруль и немного гражданские
     Snd.knock(d.snd); shake(d.dmg >= 4 ? 2 : 1); run.smash++; track('smash');
+    if (run.ride && d.dmg > 0) rideHit(1 + d.dmg * 0.6);
   } else damage(c, d.dmg + 1);
 }
 let shakeT = 0;
@@ -1336,7 +1395,9 @@ function damage(c, d) {
   if (c === player && run.fx.shield > 0 && d < 1e5) return;
   // патруль за кадром почти не ломаются: пусть доезжают и бьются там, где игрок это видит
   if (c.cop && (Math.abs(c.x - cam.x) > BW / 2 + 16 || Math.abs(c.y - cam.y) > BH / 2 + 16)) d *= 0.15;
+  if (c === player && run.ride && d < 1e5) d *= RIDE_DMG;
   c.hp -= d;
+  if (c === player && run.ride) { rideHit(d); if (run.over) return; }
   // ремкомплект из багажника: срабатывает один раз, когда прочности меньше четверти (в реке не спасает)
   if (c === player && run.kitFix && c.hp < c.maxHp * 0.25 && d < 1e5) { run.kitFix = 0; c.hp = Math.max(c.hp, 0) + c.maxHp * 0.4; Snd.fix(); popup(W2 / 2, H2 * 0.38, 'Ремкомплект +40%', '#8fc25a', 1.4, true); }
   if (c === player && d >= 2) run.flash = Math.min(0.5, 0.15 + d * 0.02);
@@ -1482,7 +1543,7 @@ function spawnCop() {
     // состав погони растёт со звёздами: перехватчики, буханки, фургоны
     const q = Math.random();
     const kind = st >= 4 && q < 0.15 ? 'zak' : st >= 3 && q < 0.35 ? 'uaz' : st >= 2 && q < 0.62 ? 'dpsF' : 'dps';
-    const base = 88 * (1 + 0.055 * (st - 1)) * (1 + 0.15 * heat());
+    const base = 88 * (1 + 0.055 * (st - 1)) * (1 + 0.15 * heat()) * (run.ride ? 0.92 : 1);
     const s = {
       dps: { spd: base, turn: 2.6 + st * 0.06, grip: 3.3, hp: 60, mass: 1 },
       dpsF: { spd: base * 1.17, turn: 3.0, grip: 3.6, hp: 40, mass: 0.9 },
@@ -1592,7 +1653,7 @@ function updateTrains(dt) {
       c.y = t.y + side * (8 + c.rad); c.vx = t.dir * TRAIN_V * 1.1; c.vy = side * 110; c.spd = 0;
       sparks(c.x, c.y, 10);
       if (c === player) {
-        if (player.hitCd <= 0) { player.hitCd = 1; damage(player, player.maxHp * 0.5); Snd.crash(1); shake(6); stopT = Math.max(stopT, 0.1); run.wf = 0.12; popup(W2 / 2, H2 * 0.3, 'Поезд!', '#d84a3c', 1.4, true); }
+        if (player.hitCd <= 0) { player.hitCd = 1; damage(player, player.maxHp * (run.ride ? 0.3 : 0.5)); Snd.crash(1); shake(6); stopT = Math.max(stopT, 0.1); run.wf = 0.12; popup(W2 / 2, H2 * 0.3, 'Поезд!', '#d84a3c', 1.4, true); }
       } else if (c.cop && !c.dead) {
         lure(c, 120); damage(c, 1e6);
         if (c.mine) { run.coins += 5; if (onScr(c.x, c.y, 10)) popupW(c.x, c.y - 22, 'Под поезд +5', '#f2a03a'); }
@@ -1770,14 +1831,16 @@ const stashValue = () => Math.round((15 + 15 * run.stars) * (1 + 0.25 * sk('stas
 function update(dt) {
   time += dt;
   if (mode !== 'play' || paused) { menuCam(dt); return; }
-  run.t += dt; run.sc += dt;
-  const st = Math.min(5, 1 + Math.floor(run.sc / run.starStep));
-  if (st > run.stars) { run.stars = st; Snd.star(); Snd.music(st >= 5 ? 3 : st >= 3 ? 2 : 1); popup(W2 / 2, H2 * 0.3, 'Розыск повышен', '#e8b83a', 1.8, true); if (st === 5) ach('star5'); }
-  tutStep();
+  if (!tutActive()) { run.t += dt; if (!run.ride) run.sc += dt; }
+  const st = run.ride ? run.stars : Math.min(5, 1 + Math.floor(run.sc / run.starStep));
+  if (st > run.stars) { run.stars = st; Snd.star(); Snd.music(st >= 5 ? 3 : st >= 3 ? 2 : 1); popup(W2 / 2, H2 * 0.3, 'Розыск повышен', '#e8b83a', 1.8, true); if (st === 5) ach('star5'); if (st === 2) tip('hide', 'Спрячься за домами: 5 секунд тебя не видят, и одна звезда слетит'); }
+  if (run.tipT > 0) { run.tipT -= dt; if (run.tipT <= 0) hint(null); }
   const fx = run.fx; for (const k in fx) fx[k] = Math.max(0, fx[k] - dt);
   // игрок
   const steer = (keys.l || touch.l ? -1 : 0) + (keys.r || touch.r ? 1 : 0);
   if (steer) run.steerT = run.t;
+  tutStep(dt, steer);
+  if (mode !== 'play') return;
   const base = stats(run.car).spd;
   player.max = (fx.nitro > 0 ? base * 1.45 : base) * (run.flat > 0 ? 0.62 : 1);
   player.grip = stats(run.car).grip * (run.flat > 0 ? 0.7 : 1);
@@ -1797,6 +1860,8 @@ function update(dt) {
   if (sp < 12 && player.rev <= 0 && player.air <= 0 && hitStatic(player.x + Math.cos(player.a) * 10, player.y + Math.sin(player.a) * 10, 6)) { player.stuck += dt; if (player.stuck > 0.4) { player.rev = 0.6; player.stuck = 0; } } else player.stuck = 0;
   stepCar(player, steer, dt, true);
   if (mode !== 'play') return;
+  if (run.ride) { rideStep(dt); if (mode !== 'play') return; if (RIDE.trains) run.trainT = 0; }
+  if (winter && !tutActive() && iceAt(player.x, player.y)) tip('ice', 'Лёд! Машину несёт: поворачивай заранее, патруль тоже скользит');
   // район: подпись при въезде
   const pb = getBlock(Math.floor(player.x / P), Math.floor(player.y / P));
   if (pb.dist !== run.dist) { run.dist = pb.dist; popup(W2 / 2, H2 * 0.2, DIST_NAME[pb.dist], '#efe8d6', 1.6); }
@@ -1807,7 +1872,7 @@ function update(dt) {
     popup(W2 / 2, H2 * 0.3, 'Ремонт на заправке', '#8fc25a', 1.4, true);
   }
   // патруль
-  const maxCops = [0, 2, 3, 5, 7, 9][run.stars] + Math.min(6, Math.floor(heat() * 3));
+  const maxCops = run.ride ? (run.stars ? RIDE.cops : 0) : [0, 2, 3, 5, 7, 9][run.stars] + Math.min(6, Math.floor(heat() * 3));
   run.spawnT -= dt;
   const alive = cops.filter(c => !c.dead && !(c.still > 0)).length;
   // вертолёт с пятой звезды: прожектор держит игрока, пока он в луче — патруль быстрее и приезжают чаще
@@ -1822,10 +1887,10 @@ function update(dt) {
     heli.th -= dt; if (heli.th <= 0) { heli.th = 0.11; Snd.rotor(clamp(1 - Math.hypot(heli.x - cam.x, heli.y - cam.y) / 400, 0.1, 1)); }
   }
   run.lit = lit;
-  if (run.spawnT <= 0 && alive < maxCops) { spawnCop(); run.spawnT = lit ? 0.8 : 1.4; }
+  if (run.spawnT <= 0 && alive < maxCops && !tutActive()) { spawnCop(); run.spawnT = lit ? 0.8 : 1.4; }
   // шипы со второй звезды, заставы с третьей
-  if (run.stars >= 2) { run.spikeT -= dt; if (run.spikeT <= 0) { const p = roadAhead(230 + Math.random() * 60); if (p) { dropSpikes(p); run.spikeT = 13 - run.stars * 1.4 + Math.random() * 4; } else run.spikeT = 0.5; } }
-  if (run.stars >= 3) { run.blockT -= dt; if (run.blockT <= 0) run.blockT = roadblock() ? 30 - run.stars * 3 + Math.random() * 6 : 0.5; }
+  if (run.stars >= 2 && (!run.ride || RIDE.spikes)) { run.spikeT -= dt; if (run.spikeT <= 0) { const p = roadAhead(230 + Math.random() * 60); if (p) { dropSpikes(p); run.spikeT = 13 - run.stars * 1.4 + Math.random() * 4; } else run.spikeT = 0.5; } }
+  if (run.stars >= 3 && (!run.ride || RIDE.block)) { run.blockT -= dt; if (run.blockT <= 0) run.blockT = roadblock() ? 30 - run.stars * 3 + Math.random() * 6 : 0.5; }
   for (const s of spikes) s.t -= dt;
   spikes = spikes.filter(s => s.t > 0 && Math.hypot(s.x - player.x, s.y - player.y) < 800);
   let nearest = 1e9;
@@ -1838,7 +1903,7 @@ function update(dt) {
   }
   const seen = lit || cops.some(c => !c.dead && !(c.still > 0) && c.los);
   run.lost = seen ? 0 : run.lost + dt;
-  if (run.stars >= 2 && run.lost >= LOST_T) escaped();
+  if (!run.ride && run.stars >= 2 && run.lost >= LOST_T) escaped();
   // отставшие далеко уезжают из погони, вместо них приезжают новые поближе
   cops = cops.filter(c => (!c.dead || c.deadT > 0) && Math.hypot(c.x - player.x, c.y - player.y) < 600);
   // гражданские: свои полосы, повороты на перекрёстках
@@ -1859,11 +1924,11 @@ function update(dt) {
     if (fx.magnet > 0 && !c.bonus && d < 95 && d > 1) { c.x += dx / d * 240 * dt; c.y += dy / d * 240 * dt; }
     if (d < (player.air > 0 ? 0 : 10)) {
       c.got = true;
-      if (c.bonus) takeBonus(c); else { run.coins++; Snd.coin(); }
+      if (c.bonus) takeBonus(c); else { run.coins++; run.tc++; Snd.coin(); }
     }
   }
   coins = coins.filter(c => !c.got);
-  if (!run.stash && run.t > run.stashT) spawnStash();
+  if (!run.ride && !run.stash && run.t > run.stashT) spawnStash();
   if (run.stash) {
     const d = Math.hypot(run.stash.x - player.x, run.stash.y - player.y);
     if (d < 12 && player.air <= 0) {
@@ -1874,13 +1939,13 @@ function update(dt) {
     else if (d > 1400) run.stash = null;
   }
   // талон: редкий, появляется впереди и исчезает через 30 с
-  if (!run.talon && run.t > run.talT) spawnTalon();
+  if (!run.ride && !run.talon && run.t > run.talT) spawnTalon();
   if (run.talon) {
     const tn = run.talon, d = Math.hypot(tn.x - player.x, tn.y - player.y); tn.t -= dt;
     if (d < 12 && player.air <= 0) { giveTal(1); popupW(tn.x, tn.y - 12, 'Талон!', '#d08ae8'); popup(W2 / 2, H2 * 0.3, `Талонов: ${save.tal}`, '#d08ae8', 1.6, true); Snd.star(); Snd.bonus(); run.talon = null; run.talT = run.t + 90 + Math.random() * 30; }
     else if (tn.t <= 0 || d > 1400) { run.talon = null; run.talT = run.t + 60 + Math.random() * 20; }
   }
-  updateJob(dt);
+  if (!run.ride) updateJob(dt);
   if (mode !== 'play') return;
   // впритирку: патруль прошла рядом на скорости и не задела
   for (const c of [...cops, ...civs]) {
@@ -1889,7 +1954,7 @@ function update(dt) {
     if (d < player.rad + c.rad + 4) { if (c.nm == null) { c.nm = run.t; c.nmV = Math.hypot(player.vx - c.vx, player.vy - c.vy); } }
     else if (c.nm != null && d > player.rad + c.rad + 13) {
       if (!(c.touch >= c.nm) && c.nmV > 55 && player.air <= 0) {
-        run.near++; save.near++; run.coins += 5; track('near'); popupW(player.x, player.y - 14, 'Впритирку +5', '#8fd0e8'); Snd.coin();
+        run.near++; save.near++; run.coins += 5; track('near'); popupW(player.x, player.y - 14, 'Впритирку +5', '#8fd0e8'); Snd.coin(); tip('near', 'Это «впритирку»: проскочи рядом с патрулём 3 раза, получишь нитро');
         // риск копит нитро: три раза впритирку — рывок
         if (c.cop && ++run.risk >= 3) { run.risk = 0; run.fx.nitro = Math.max(run.fx.nitro, 2.5 + 0.5 * sk('nitro')); popup(W2 / 2, H2 * 0.3, 'Нитро за риск!', '#f2a03a', 1.4, true); Snd.bonus(); }
       }
@@ -1956,6 +2021,7 @@ function icon(x, y, kind) {
   else if (kind === 'nitro') { F('#e2682f', -4, -4, 9, 9); F('#f6dc84', 0, -3, 2, 3); F('#f6dc84', -2, -1, 5, 2); F('#f6dc84', -1, 1, 2, 3); }
   else if (kind === 'magnet') { F('#3f6a98', -4, -4, 9, 9); F('#d84a3c', -3, -3, 2, 5); F('#d84a3c', 2, -3, 2, 5); F('#d84a3c', -3, 1, 7, 2); F('#efe8d6', -3, -3, 2, 1); F('#efe8d6', 2, -3, 2, 1); }
   else if (kind === 'shield') { F('#8c2a24', -4, -4, 9, 9); F('#e8b83a', -2, -2, 5, 4); F('#8c2a24', -1, -1, 3, 2); F('#e8b83a', -2, 3, 5, 1); }
+  else if (kind === 'coin') { F('#7a5a14', -4, -4, 9, 9); F('#e8b83a', -3, -3, 7, 7); F('#f6dc84', -3, -3, 2, 3); }
   else if (kind === 'stash') { F('#8a6440', -4, -3, 9, 8); F('#a8814e', -3, -2, 7, 6); F('#6b4a32', -1, -5, 3, 2); F('#e8b83a', -1, -1, 3, 3); }
   else if (kind === 'box') { F('#b07a45', -4, -3, 9, 8); F('#c99460', -4, -3, 9, 2); F('#e8d3a0', -1, -3, 3, 8); F('#7a5230', -4, 4, 9, 1); }
   else if (kind === 'cake') { F('#efe8d6', -4, -4, 9, 9); F('#e48aa8', -3, -1, 7, 2); F('#f6dc84', -3, 2, 7, 2); F('#d84a3c', 0, -3, 1, 2); F('#e8b83a', 0, -4, 1, 1); }
@@ -2006,6 +2072,7 @@ function nightLayer(cx, cy, bx0, bx1, by0, by1) {
     for (const t of trains) { const x = t.x - cx, y = t.y - cy; if (x < -120 || x > BW + 120 || y < -60 || y > BH + 60) continue; holes.push([x + t.dir * 40, y, 26, 0.9]); warm.push([x + t.dir * 30, y, 22, '255,240,190', 0.3]); }
     if (player.lights) { const on = (time * 4 | 0) % 2; warm.push([px, py, 20, on ? '220,60,50' : '70,120,240', 0.3]); }
     if (heli) holes.push([heli.x - cx, heli.y - cy, 42, 0.95]);
+    if (run.ride) for (const q of run.ride.stages[run.ride.k]) if (!q.done) { holes.push([q.x - cx, q.y - cy, 30, 0.85]); warm.push([q.x - cx, q.y - cy, 24, '255,220,140', 0.3]); }
     if (run.stash) { holes.push([run.stash.x - cx, run.stash.y - cy, 16, 0.8]); warm.push([run.stash.x - cx, run.stash.y - cy, 14, '255,220,120', 0.3]); }
     if (run.job) { holes.push([run.job.x - cx, run.job.y - cy, 18, 0.8]); warm.push([run.job.x - cx, run.job.y - cy, 16, run.job.got ? '140,220,110' : '255,160,60', 0.4]); }
     if (run.talon) { holes.push([run.talon.x - cx, run.talon.y - cy, 18, 0.8]); warm.push([run.talon.x - cx, run.talon.y - cy, 18, '200,120,240', 0.45]); }
@@ -2034,6 +2101,7 @@ function render() {
     g.fillRect(Math.round(s.x - cx), Math.round(s.y - cy), 1, 1);
   }
   g.globalAlpha = 1;
+  ridePaint(cx, cy);
   // шипы: тёмная лента с зубцами
   for (const s of spikes) {
     const x = Math.round(s.x - cx), y = Math.round(s.y - cy);
@@ -2064,6 +2132,7 @@ function render() {
   }
   const cars = mode === 'play' || mode === 'over' || mode === 'pause' ? [...civs, ...cops, player].filter(c => !c.sunk) : [];
   for (const c of cars) draw.push({ k: c.y + 4 + (c.air > 0 ? 500 : 0), car: c, live: true });
+  rideFolk(draw);
   // поезд: вагоны как машины, вдоль путей
   if (cars.length) for (const t of trains) for (const s of trainSegs(t)) {
     if (s.x < cx - 40 || s.x > cx + BW + 40 || t.y < cy - 30 || t.y > cy + BH + 30) continue;
@@ -2124,6 +2193,7 @@ function render() {
     const c = d.car, m = carM(c.m), jz = jumpZ(c), x = Math.round(c.x - cx), y = Math.round(c.y - cy) - jz;
     if (x < -30 || x > BW + 30 || y < -30 || y > BH + 40) continue;
     drawStack(g, m, x, y, c.a);
+    if (c === player) rideCargo(x, y, m.sz, c.a);
     if ((c.cop || c.lights) && !c.dead) { // мигалка
       g.setTransform(1, 0, 0, 1, x, y - m.sz); g.rotate(c.a);
       const on = ((time * 4 | 0) + (c.lights ? 1 : 0)) % 2;
@@ -2166,6 +2236,7 @@ function render() {
   }
   g.globalAlpha = 1;
   if (run && run.night && mode !== 'menu' && mode !== 'garage' && mode !== 'shop') nightLayer(cx, cy, bx0, bx1, by0, by1);
+  winterLights(cx, cy, bx0, bx1, by0, by1); snowfall(cx, cy);
   // нитро: полосы скорости
   if (mode === 'play' && run.fx.nitro > 0) {
     const sp = Math.hypot(player.vx, player.vy) || 1, ux = -player.vx / sp, uy = -player.vy / sp;
@@ -2191,6 +2262,8 @@ function render() {
       const ax = clamp(x, 4, BW - 5), ay = clamp(y, 4, BH - 5);
       g.fillStyle = (time * 4 | 0) % 2 ? '#d84a3c' : '#4a7fd8'; g.fillRect(Math.round(ax) - 2, Math.round(ay) - 2, 4, 4);
     }
+    if (run.tut >= 0) tutMarks(cx, cy);
+    if (run.ride) rideArrows(cx, cy);
     if (run.stash) edgeMark(run.stash.x, run.stash.y, cx, cy, 'stash', '#e8b83a');
     if (run.talon) edgeMark(run.talon.x, run.talon.y, cx, cy, 'tal', '#d08ae8');
     if (run.job) edgeMark(run.job.x, run.job.y, cx, cy, run.job.got ? 'drop' : run.job.kind === 'cake' ? 'cake' : 'box', run.job.got ? '#8fc25a' : '#f2a03a');
@@ -2219,15 +2292,19 @@ function popupW(wx, wy, text, col) { pops.push({ world: true, wx, wy, text, col,
 
 // ---------- интерфейс ----------
 const $ = id => document.getElementById(id);
-const SCR = ['menu', 'garage', 'over', 'pause', 'hud', 'shop', 'daily'];
+const SCR = ['menu', 'garage', 'over', 'pause', 'hud', 'shop', 'daily', 'rides', 'brief', 'rend'];
 // баннер внизу только на экранах меню, не во время заезда и не при «Без рекламы»
 function show(...ids) { for (const s of SCR) $(s).classList.toggle('hide', !ids.includes(s)); Platform.sticky(adsOn() && !ids.includes('hud') && !ids.includes('pause')); }
-function hint(t) { const h = $('hint'); if (!t) { h.classList.add('hide'); return; } h.textContent = t; h.classList.remove('hide'); }
+function hint(t) {
+  const h = $('hint'); h.classList.remove('ok');
+  if (!t) { h.classList.add('hide'); for (const id of ['tutL', 'tutR', 'tutSkip']) $(id).classList.add('hide'); $('hStars').classList.remove('glow'); $('hHp').classList.remove('glow'); return; }
+  h.textContent = t; h.classList.remove('hide');
+}
 const fmt = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const STAR = on => `<svg viewBox="0 0 9 9"><path fill="${on ? '#e8b83a' : '#4a4e56'}" stroke="#14161a" stroke-width="1" d="M4 0h1v2h1v1h3v1h-1v1h-1v2h1v2h-1v-1h-1v-1h-3v1h-1v1h-1v-2h1v-2h-1v-1h-1v-1h3v-1h1z"/></svg>`;
 let hudStars = -1, hudFx = '';
 function hud() {
-  $('hTime').textContent = fmt(run.t);
+  $('hTime').textContent = fmt(run.ride ? Math.max(0, Math.ceil(run.ride.left)) : run.t); $('hTime').classList.toggle('low', !!run.ride && run.ride.left < 10);
   $('hCoins').textContent = run.coins;
   if (run.tal) { $('hTalI').classList.remove('hide'); $('hTal').textContent = run.tal; } else $('hTalI').classList.add('hide');
   if (hudStars !== run.stars) { hudStars = run.stars; $('hStars').innerHTML = [1, 2, 3, 4, 5].map(i => STAR(i <= run.stars)).join(''); }
@@ -2235,7 +2312,7 @@ function hud() {
   const j = run.job, jc = j && j.got ? `<span class="fxc job${j.t < 6 ? ' low' : ''}">${JOBS[j.kind].name} ${Math.ceil(j.t)}${JOBS[j.kind].fragile ? ' · ' + Math.max(0, Math.round(100 - j.lost / JOBS[j.kind].fragile * 100)) + '%' : ''}</span>` : '';
   const lostC = run.stars >= 2 && run.lost >= 2 ? `<span class="fxc lost">Не видят ${Math.ceil(LOST_T - run.lost)}</span>` : '';
   const riskC = run.risk ? `<span class="fxc risk">Риск ${run.risk}/3</span>` : '';
-  const fx = run.fx, s = lostC + riskC + jc + ['nitro', 'magnet', 'shield'].filter(n => fx[n] > 0).map(n => `<span class="fxc ${n}">${BONUS[n]} ${Math.ceil(fx[n])}</span>`).join('');
+  const fx = run.fx, s = (run.ride ? rideHud() : lostC) + riskC + jc + ['nitro', 'magnet', 'shield'].filter(n => fx[n] > 0).map(n => `<span class="fxc ${n}">${BONUS[n]} ${Math.ceil(fx[n])}</span>`).join('');
   if (s !== hudFx) { hudFx = s; $('hFx').innerHTML = s; }
 }
 const OVER_T = ['Приехали', 'Права на стол', 'Отъездился', 'Пройдёмте', 'Дыши в трубку', 'Капот всмятку'];
@@ -2273,6 +2350,7 @@ function goalHTML() {
 }
 function gameOver() {
   if (run.over) return;
+  if (run.ride) { rideFail(run.drown ? 'drown' : 'crash'); return; }
   run.over = true; mode = 'over'; player.dead = true; run.tut = -1; hint(null);
   Platform.gameplay(false); Snd.music(0);
   boom(player.x, player.y);
@@ -2311,20 +2389,25 @@ function gameOver() {
 async function revive(paid) {
   if (paid === true) { if (save.tal < REVIVE_TAL || run.revived) return; save.tal -= REVIVE_TAL; }
   else if (!(await rewardAd())) return;
-  run.revived = true; run.over = false; player.dead = false;
+  run.revived = true;
+  // монеты за заезд уже начислены: при новой смерти начислим только прибавку
+  save.coins -= run.earned; save.runs--; writeSave();
+  comeBack();
+}
+// снова на дорогу: общее для погони и рейсов
+function comeBack() {
+  run.over = false; player.dead = false; run.overFx = 0;
   // утонул: вытаскиваем на ближний перекрёсток до реки, мордой от моста
   if (run.drown) {
     const d = run.drown, bx = Math.floor(d.x / P), by = Math.floor(d.y / P), north = d.vy > 0;
     player.x = bx * P + R / 2; player.y = (north ? by : by + 1) * P + R / 2; player.a = north ? -Math.PI / 2 : Math.PI / 2;
     player.vx = player.vy = player.spd = 0; player.sunk = false; run.drown = false; cam.x = player.x; cam.y = player.y;
   }
-  // монеты за заезд уже начислены: при новой смерти начислим только прибавку
-  save.coins -= run.earned; save.runs--; writeSave();
-  player.hp = player.maxHp * 0.6; player.hitCd = 1.5; run.fx.shield = 2;
+  player.hp = Math.max(player.hp, player.maxHp * 0.6); player.hitCd = 1.5; run.fx.shield = 2;
   cops = cops.filter(c => Math.hypot(c.x - player.x, c.y - player.y) > 220);
   spikes = spikes.filter(s => Math.hypot(s.x - player.x, s.y - player.y) > 200); run.flat = 0;
   run.spawnT = 4; mode = 'play'; show('hud'); Platform.gameplay(true); Snd.music(run.stars >= 5 ? 3 : run.stars >= 3 ? 2 : 1);
-  popup(W2 / 2, H2 * 0.3, 'Оторвался!', '#e8b83a', 1.6, true);
+  popup(W2 / 2, H2 * 0.3, run.ride ? 'Дотягиваем!' : 'Оторвался!', '#e8b83a', 1.6, true);
 }
 async function double() {
   if (!(await rewardAd())) return;
@@ -2334,32 +2417,37 @@ async function double() {
 }
 // полноэкранная реклама: не в первых трёх заездах, дальше перед каждым третьим
 async function again(opts) {
-  if (adsOn() && save.runs >= 3 && save.runs % 3 === 0 && !(opts && opts.noAd)) { Snd.duck(true); await Platform.fullscreen(); Snd.duck(false); }
+  if (adsOn() && save.runs >= 3 && save.runs % 3 === 0 && save.adRun !== save.runs && !(opts && opts.noAd)) { save.adRun = save.runs; Snd.duck(true); await Platform.fullscreen(); Snd.duck(false); }
   startRun(opts);
 }
-function toMenu() { mode = 'menu'; Platform.gameplay(false); hint(null); show('menu'); menuUI(); Snd.music(0); if (dailyReady() && save.runs >= 1) openDaily(); }
+function toMenu() { mode = 'menu'; Platform.gameplay(false); hint(null); show('menu'); menuUI(); Snd.music(0); if (dailyReady() && save.runs >= 3) openDaily(); }
 function menuUI() {
   $('mCar').textContent = carById(save.car).name;
   $('mBest').innerHTML = (save.best ? `Рекорд ${fmt(save.best)} · ` : '') + `Монеты ${save.coins} · <i class="tal"></i> ${save.tal}`;
   $('bBoard').classList.toggle('hide', !Platform.hasBoard);
   $('bShare').classList.toggle('hide', !Platform.hasShare);
   $('bHelp').classList.toggle('hide', !Platform.support);
-  $('bBoost').classList.toggle('hide', !Platform.hasAds);
+  $('bBoost').classList.toggle('hide', !Platform.hasAds || save.runs < 3);
+  $('bRides').innerHTML = `Новогодние рейсы<small>${rideSum() ? `${STAR(true)} ${rideSum()} из ${RIDES.length * 3}` : 'довези ёлку, торт и Деда Мороза'}</small>`;
+  $('mTasks').classList.toggle('hide', save.runs < 2); $('mRank').classList.toggle('hide', save.runs < 2);
   $('bSound').textContent = save.sound ? 'Зв' : '--';
   $('mRank').innerHTML = rankHTML() + goalHTML();
   $('mTasks').innerHTML = '<h2>Задания</h2>' + tasksHTML(false);
   kitUI();
 }
 // багажник: нажал — купил одну штуку и положил в этот заезд; ещё раз — убрал (штука остаётся в запасе)
+let kitOpen = false;
 function kitUI() {
-  $('mKit').innerHTML = save.runs < 1 ? '' : '<h2>В багажник на заезд</h2>' + KIT.map(k => {
+  const inKit = KIT.filter(k => save.kitOn[k.id] && save.kit[k.id] > 0).map(k => k.name.toLowerCase());
+  $('mKit').innerHTML = save.runs < 5 ? '' : `<button class="kh" data-open="1">Багажник: ${inKit.length ? inKit.join(', ') : 'пусто'}<b>${kitOpen ? 'закрыть' : 'открыть'}</b></button>` + (!kitOpen ? '' : KIT.map(k => {
     const n = save.kit[k.id] || 0, on = save.kitOn[k.id] && n > 0;
     const tail = on ? 'берём' : n ? `в запасе ${n}` : `<i class="coin"></i>${k.price}`;
     return `<button class="kt${on ? ' on' : ''}" data-kit="${k.id}" title="${k.what}" ${!on && !n && save.coins < k.price ? 'disabled' : ''}><b>${k.name}</b>${k.what}<br>${tail}</button>`;
-  }).join('');
+  }).join(''));
 }
 $('mKit').addEventListener('click', e => {
   const el = e.target.closest('button'); if (!el) return;
+  if (el.dataset.open) { kitOpen = !kitOpen; kitUI(); return; }
   const k = KIT.find(x => x.id === el.dataset.kit); if (!k) return;
   const n = save.kit[k.id] || 0;
   if (save.kitOn[k.id] && n > 0) save.kitOn[k.id] = false;
@@ -2585,7 +2673,8 @@ $('oGarage').onclick = () => openGarage(); $('oMenu').onclick = toMenu;
 $('oBuy').onclick = () => openGarage(run.car);
 $('bPause').onclick = () => setPause(true);
 $('pGo').onclick = () => setPause(false);
-$('pQuit').onclick = () => { setPause(false); run.over = true; toMenu(); };
+$('tutSkip').onclick = () => { if (tutActive()) tutEnd(false); };
+$('pQuit').onclick =() => { setPause(false); run.over = true; if (run.ride) openRides(); else toMenu(); };
 function setPause(v) {
   if (mode !== 'play' && mode !== 'pause') return;
   paused = v; mode = v ? 'pause' : 'play';
@@ -2599,7 +2688,7 @@ addEventListener('keydown', e => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.l = true;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.r = true;
   if ((e.code === 'Escape' || e.code === 'KeyP') && (mode === 'play' || mode === 'pause')) setPause(mode === 'play');
-  if ((e.code === 'Space' || e.code === 'Enter') && (mode === 'menu' || (mode === 'over' && !$('over').classList.contains('hide')))) { Snd.init(); again(); }
+  if ((e.code === 'Space' || e.code === 'Enter') && ((mode === 'menu' && !$('menu').classList.contains('hide') && $('daily').classList.contains('hide')) || (mode === 'over' && !$('over').classList.contains('hide')))) { Snd.init(); again(); }
 });
 addEventListener('keyup', e => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.l = false;
@@ -2671,7 +2760,7 @@ function frame(now) {
 
 (async function boot() {
   await Platform.connect();
-  loadSave();
+  loadSave(); setWinter(season()); ridesBind();
   // покупки с площадки: постоянные выдаём снова (другое устройство), невыданные монеты начисляем
   for (const t of ['STARTER', 'NO_ADS']) if (Platform.has(t)) grant(t, false);
   for (const t of Platform.pending()) grant(t, true);
