@@ -22,6 +22,8 @@ const Platform = (() => {
   let pkbProducts = [], pkbOwned = new Set(), pkbPending = [];
   const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
   const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { s.remove(); rej(new Error('load ' + src)); }; document.head.append(s); });
+  // приложение для Android (сборка build-apk.ps1): мост window.AndroidApp, сети и рекламы пока нет
+  const app = window.AndroidApp || null;
   const gpOn = () => !!(GP_CONFIG.projectId && GP_CONFIG.publicToken);
   const embedded = (() => { try { return window.top !== window; } catch (e) { return true; } })();
   async function connectPikabu() {
@@ -93,8 +95,8 @@ const Platform = (() => {
   }
 
   return {
-    get active() { return !!(gp || sdk || vk); },
-    get hasAds() { return !!(gp || sdk || vk) || mock; },
+    get active() { return !!(gp || sdk || vk || app); },
+    get hasAds() { return !!(gp || sdk || vk) || mock || !!(app && app.hasAds()); },
     get hasBoard() { return !!gp || mock; },
     // «Позвать друзей» и поддержка: обязательны для каталога VK
     get hasShare() { return !!vk || mock; },
@@ -103,7 +105,9 @@ const Platform = (() => {
       if (mock) { alert('Тут откроется «Поделиться» VK'); return; }
       try { if (vk) await vk.send('VKWebAppShare', { link: 'https://vk.com/app' + vkParams.get('vk_app_id') }); } catch (e) { }
     },
+    vibrate(ms) { try { if (app) app.vibrate(ms); } catch (e) { } },
     async connect() {
+      if (app) return true;
       if (vkOn) { try { vk = await connectVK(); return true; } catch (e) { vk = null; } }
       if (gpOn()) { try { gp = await connectGP(); return true; } catch (e) { gp = null; } }
       if (!embedded) return false;
@@ -113,8 +117,9 @@ const Platform = (() => {
     ready() { try { if (gp) gp.gameStart(); else if (sdk) sdk.gameStarted(); } catch (e) { } },
     gameplay(on) { try { if (gp) on ? gp.gameplayStart() : gp.gameplayStop(); } catch (e) { } },
     // GamePush: поле игрока save (строка), заводится в панели «Игроки → Поля». Пикабу: ключ kopeyka-save в sdk.storage
-    cloudLoad() { try { if (vk) return vkSave; if (gp) return gp.player.get('save') || null; return sdk ? sdk.storage.get(PKB_KEY) ?? null : null; } catch (e) { return null; } },
+    cloudLoad() { try { if (app) return app.load() || null; if (vk) return vkSave; if (gp) return gp.player.get('save') || null; return sdk ? sdk.storage.get(PKB_KEY) ?? null : null; } catch (e) { return null; } },
     cloudSave(json, now) {
+      if (app) { try { app.save(json); } catch (e) { } return; }
       if (vk) { vkPending = json; if (now || performance.now() - flushT > 30000) { flushT = performance.now(); vkFlush(); } return; }
       if (!gp && !sdk) return;
       try { if (gp) gp.player.set('save', json); else sdk.storage.set(PKB_KEY, json); } catch (e) { return; }

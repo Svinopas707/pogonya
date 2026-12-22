@@ -1389,7 +1389,7 @@ function knock(o, c, isPlayer) {
   } else damage(c, d.dmg + 1);
 }
 let shakeT = 0;
-function shake(v) { shakeT = Math.max(shakeT, Math.min(6, v)); }
+function shake(v) { if (v >= 2 && save.sound) Platform.vibrate(v * 12 | 0); shakeT = Math.max(shakeT, Math.min(6, v)); }
 function damage(c, d) {
   if (c.dead || c.civ) return;
   if (c === player && run.fx.shield > 0 && d < 1e5) return;
@@ -2616,7 +2616,7 @@ function shopUI() {
   $('sCoins').textContent = save.coins; $('sTal').textContent = save.tal;
   const owned = tag => save.bought.includes(tag) || (tag === 'NO_ADS' && save.noAds);
   let h = shopNote ? `<p class="snote">${shopNote}</p>` : '';
-  h += `<p class="small">Талоны очень редко попадаются на дорогах, ещё их дают за рекламу. За них в гараже: скорая, трактор, инкассатор, лимузин, танк и ливреи для каждой машины</p>`;
+  h += `<p class="small">Талоны редко попадаются на дорогах, ещё их дают за первый заказ дня${Platform.hasAds ? ' и за рекламу' : ''}. За них в гараже: скорая, трактор, инкассатор, лимузин, танк и ливреи для каждой машины</p>`;
   if (Platform.canPay) {
     h += '<h2>Талоны</h2>';
     for (const s of SHOP) {
@@ -2633,7 +2633,6 @@ function shopUI() {
   }
   h += '<h2>Обмен</h2>';
   for (let i = 0; i < EXCH.length; i++) { const x = EXCH[i]; h += `<div class="sitem"><div><b>${x.coins.toLocaleString('ru-RU')} монет</b><span>за ${x.tal} талонов</span></div><button class="btn" data-ex="${i}" ${save.tal >= x.tal ? '' : 'disabled'}>${x.tal} <i class="tal"></i></button></div>`; }
-  if (!Platform.canPay) h += `<p class="small">Покупки на этой площадке недоступны</p>`;
   $('sList').innerHTML = h;
 }
 function openShop() { mode = 'shop'; show('shop'); shopUI(); Snd.music(0); }
@@ -2683,6 +2682,20 @@ function setPause(v) {
 Platform.onPause(v => { Snd.duck(v); if (v && mode === 'play') setPause(true); });
 document.addEventListener('visibilitychange', () => { Snd.duck(document.hidden); if (document.hidden && mode === 'play') setPause(true); });
 
+// кнопка «Назад» в приложении: true, если игра сама нашла, куда вернуться
+function appBack() {
+  const on = id => !$(id).classList.contains('hide');
+  if (mode === 'play') setPause(true);
+  else if (mode === 'pause') $('pQuit').click();
+  else if (on('daily')) show('menu');
+  else if (on('garage')) toMenu();
+  else if (on('shop')) $('sBack').click();
+  else if (on('brief')) openRides();
+  else if (on('rend')) openRides();
+  else if (on('rides') || on('over')) toMenu();
+  else return mode === 'over';
+  return true;
+}
 // управление
 addEventListener('keydown', e => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.l = true;
